@@ -33,10 +33,134 @@ const Playback=(()=>{
    }
  };
 
+ // Transport for a local video file. Window and OBS inputs have no timeline.
+ const fileID='local-file';
+ const transport=document.createElement('div');
+ transport.id='fileTransport';transport.hidden=true;
+ const playButton=document.createElement('button'),back=document.createElement('button'),ahead=document.createElement('button');
+ const scrub=document.createElement('input'),clockLabel=document.createElement('small'),volume=document.createElement('input');
+ for(const b of [playButton,back,ahead])b.type='button';
+ playButton.id='filePlay';playButton.textContent='▶';playButton.title='再生／一時停止';
+ back.textContent='−5秒';ahead.textContent='＋5秒';
+ scrub.type='range';scrub.id='fileScrub';scrub.min='0';scrub.max='0';scrub.step='0.1';scrub.value='0';scrub.setAttribute('aria-label','再生位置');
+ volume.type='range';volume.id='fileVolume';volume.min='0';volume.max='100';volume.title='動画の音量';volume.setAttribute('aria-label','動画の音量');
+ volume.value=localStorage.getItem('file-volume')??'100';
+ transport.append(playButton,back,ahead,scrub,clockLabel,volume);
+ windowTools.append(transport);
+ let scrubbing=false,wantTime=null;
+ function syncTransport(){
+   if(sourceKind!=='file')return;
+   const end=Number.isFinite(video.duration)?video.duration:0,at=wantTime??video.currentTime;
+   if(scrub.max!==String(end))scrub.max=String(end);
+   if(!scrubbing)scrub.value=String(at);
+   clockLabel.textContent=stamp(at)+' / '+stamp(end);
+   playButton.textContent=video.paused?'▶':'Ⅱ';
+ }
+ function applyWantedTime(){
+   if(wantTime==null||video.seeking||sourceKind!=='file')return;
+   const at=wantTime;wantTime=null;video.currentTime=at;
+ }
+ function moveFile(at){
+   if(sourceKind!=='file'||!Number.isFinite(at))return;
+   // A manual move replaces the replay: keep the new position.
+   endReplay(false);
+   wantTime=Math.min(Math.max(0,at),Number.isFinite(video.duration)?video.duration:at);
+   applyWantedTime();syncTransport();
+ }
+ playButton.onclick=()=>{if(sourceKind!=='file')return;if(video.paused)video.play().catch(()=>{});else video.pause()};
+ back.onclick=()=>moveFile((wantTime??video.currentTime)-5);
+ ahead.onclick=()=>moveFile((wantTime??video.currentTime)+5);
+ scrub.onpointerdown=()=>{scrubbing=true};
+ scrub.oninput=()=>moveFile(Number(scrub.value));
+ scrub.onchange=()=>{scrubbing=false;moveFile(Number(scrub.value))};
+ window.addEventListener('pointerup',()=>{scrubbing=false});
+ volume.oninput=()=>{localStorage.setItem('file-volume',volume.value);if(sourceKind==='file')video.volume=Number(volume.value)/100};
+ // Instant replay of a big hit, for a local file only. The picture goes back
+ // a few seconds and runs in slow motion up to the point where it left off,
+ // then normal play continues from there. The match clock (t) is frozen for
+ // that time, so the reading and the score never see the jump.
+ const replayOn=el('replayCast'),replayFloor=el('replayFloor'),replayBadge=el('replayBadge'),replaySplash=el('replaySplash');
+ replayOn.checked=localStorage.getItem('replay-on')!=='false';
+ if(['10','15','20','30'].includes(localStorage.getItem('replay-floor')))replayFloor.value=localStorage.getItem('replay-floor');
+ replayFloor.disabled=!replayOn.checked;
+ replayOn.addEventListener('change',()=>{localStorage.setItem('replay-on',String(replayOn.checked));replayFloor.disabled=!replayOn.checked});
+ replayFloor.addEventListener('change',()=>localStorage.setItem('replay-floor',replayFloor.value));
+ const replayLead=2.5,replayBeat=1500,replayRate=.65;
+ // A broadcast-style wipe hides each cut: the picture changes while the
+ // panel covers the screen. [length of the animation, moment of the cut] in ms.
+ const replayWipe=el('replayWipe'),wipeTimes={in:[1000,430],out:[700,330]};
+ let replay=null,replayWait=0,replayedAt=new Map(),replayCooldown=0,wipeTimer=0,cutTimer=0;
+ function wipe(kind){
+   replayWipe.querySelector('b').textContent=kind==='in'?'REPLAY!!':'VOOT LIVE';
+   replayWipe.className=kind;
+   replayWipe.style.fontSize=Math.round(el('screen').clientWidth*(kind==='in'?.12:.06))+'px';
+   replayWipe.hidden=false;void replayWipe.offsetWidth;replayWipe.classList.add('show');
+   clearTimeout(wipeTimer);wipeTimer=setTimeout(()=>{replayWipe.hidden=true},wipeTimes[kind][0]+80);
+ }
+ // keepWipe: the closing wipe is still crossing the screen.
+ function endReplay(restore=true,keepWipe=false){
+   clearTimeout(replayWait);replayWait=0;clearTimeout(cutTimer);cutTimer=0;
+   if(!replay)return;
+   const q=replay;replay=null;
+   if(q.cut){video.playbackRate=q.rate;video.volume=q.volume}
+   replayBadge.hidden=true;replaySplash.hidden=true;document.body.classList.remove('replaying');
+   if(!keepWipe){clearTimeout(wipeTimer);replayWipe.hidden=true}
+   // Rejoin the exact frame the match clock is waiting at.
+   if(restore&&q.cut&&Math.abs(video.currentTime-q.resume)>.3)video.currentTime=q.resume;
+   replayCooldown=performance.now()+2500;
+ }
+ function beginReplay(hitAt,onStart){
+   replayWait=0;
+   if(sourceKind!=='file'||replay||video.paused||video.seeking||wantTime!=null)return;
+   if(typeof replayBlocked==='function'&&replayBlocked())return;
+   const from=Math.max(0,hitAt-replayLead);
+   if(video.currentTime-from<.8||video.currentTime-from>8)return;
+   // The match clock stops now. The picture goes back once the wipe covers it.
+   const q=replay={resume:video.currentTime,rate:video.playbackRate,volume:video.volume,cut:false,leaving:false};
+   wipe('in');
+   // The commentary stops here and introduces the replay.
+   onStart?.();
+   cutTimer=setTimeout(()=>{
+     cutTimer=0;
+     if(replay!==q)return;
+     q.resume=video.currentTime;q.cut=true;
+     video.playbackRate=replayRate;video.volume=q.volume*.35;
+     replayBadge.hidden=false;document.body.classList.add('replaying');
+     video.currentTime=from;
+   },wipeTimes.in[1]);
+ }
+ // damage: the size of the hit, at: the media time when it was confirmed.
+ function requestReplay(at,damage,onStart){
+   if(sourceKind!=='file'||!replayOn.checked||replay||replayWait||!(damage>=Number(replayFloor.value)))return;
+   const now=performance.now();
+   if(now<replayCooldown||now-(replayedAt.get(at)??-Infinity)<15000)return;
+   if(replayedAt.size>40)replayedAt.clear();
+   replayedAt.set(at,now);
+   // Let the hit land and the call appear before going back.
+   replayWait=setTimeout(()=>beginReplay(at,onStart),replayBeat);
+ }
+ setInterval(()=>{
+   const q=replay;
+   if(!q||!q.cut||q.leaving||video.seeking)return;
+   // Start the closing wipe early enough to cover the return to normal speed.
+   if(video.currentTime<q.resume-.04-wipeTimes.out[1]/1000*replayRate)return;
+   q.leaving=true;wipe('out');
+   cutTimer=setTimeout(()=>{cutTimer=0;if(replay===q)endReplay(true,true)},wipeTimes.out[1]);
+ },40);
+ video.addEventListener('seeked',()=>{applyWantedTime();syncTransport()});
+ for(const name of ['timeupdate','durationchange'])video.addEventListener(name,syncTransport);
+ video.addEventListener('play',()=>{if(sourceKind!=='file')return;playing=true;syncTransport()});
+ video.addEventListener('pause',()=>{if(sourceKind!=='file')return;endReplay();playing=false;SpeechOutput.stop();syncTransport();render()});
+ video.addEventListener('error',()=>{
+   if(sourceKind!=='file')return;
+   stop();
+   note('この動画を再生できません。HEVC（H.265）の動画は、Windows の「HEVC ビデオ拡張機能」と対応するGPUが必要です。H.264 の mp4 もお試しください。',0);
+ });
+
  let frameCallback=null,frameBase=null,windowSourceTrack=null,frameLastAt=0;
  function stopFrameMeter(){
    if(frameCallback!==null)video.cancelVideoFrameCallback?.(frameCallback);
-   frameCallback=null;frameBase=null;windowSourceTrack=null;frameLastAt=0;frameMeter.hidden=true;windowTools.hidden=true;frameMeter.textContent='';pauseEvaluation(false);
+   frameCallback=null;frameBase=null;windowSourceTrack=null;frameLastAt=0;frameMeter.hidden=true;windowTools.hidden=true;transport.hidden=true;frameMeter.textContent='';pauseEvaluation(false);
  }
  function updateFrameMeter(track,at,frames,drops){
    const cfg=track.getSettings?.()||{},nominal=Number.isFinite(cfg.frameRate)?'（設定 '+Math.round(cfg.frameRate)+'）':'';
@@ -67,6 +191,9 @@ const Playback=(()=>{
 
  let source=null,picking=false,sourceKind='',obsPermissionWait=null,selected=[null,null],editingSide=0,drag=null,noticeTimer,watch;
  let marks={},generation=0,session=0,requestedSeek=null;
+ // A file has a timeline, so it keeps round marks and rewinding. Streams do not.
+ const stream=()=>!!source&&sourceKind!=='file';
+ const canSeek=()=>!!vid&&(sourceKind==='file'?!!source:!source&&ready&&typeof player?.seekTo==='function');
  const full=()=>({x:0,y:0,w:1,h:1});
  const clamp=n=>Math.min(1,Math.max(0,n));
 
@@ -246,7 +373,7 @@ const Playback=(()=>{
    marks.samples=[];marks.recent=[];
  }
  function markRound(number,at,fromReady){
-   if(source||!vid||!Number.isFinite(at)||number<1||number>roundButtons.length)return;
+   if(stream()||!vid||!Number.isFinite(at)||number<1||number>roundButtons.length)return;
    if(marks.id!==vid)resetMarks();
    const start=Math.max(0,at),old=marks.rounds[number];
    // Replaying a known start must not erase the following rounds or shift
@@ -279,7 +406,7 @@ const Playback=(()=>{
      }
      setIfChanged(button,'disabled',!enabled||!pin||n>limit||Math.abs(t-pin.start)<=.1);
      const label='第'+n+'ラウンド';
-     setIfChanged(button,'title',source?'ウィンドウ共有中は巻き戻せません':n>limit?'設定したラウンド数を超えています':
+     setIfChanged(button,'title',stream()?'ウィンドウ共有中は巻き戻せません':n>limit?'設定したラウンド数を超えています':
        !pin?label+'の開幕をまだ検出していません':label+'の先頭へ　'+stamp(pin.start)+'（ライブは巻き戻し可能な範囲のみ）');
    }
  }
@@ -298,6 +425,12 @@ const Playback=(()=>{
    stopFrameMeter();singleDisplay=false;updateProgramCrop();
    old.getTracks().forEach(track=>track.stop());
    video.pause();video.srcObject=null;video.hidden=true;
+   if(kind==='file'){
+     endReplay(false);
+     video.removeAttribute('src');video.load();video.muted=true;
+     URL.revokeObjectURL(fileURL);fileURL='';wantTime=null;scrubbing=false;
+     fileButton.textContent='動画ファイル';fileButton.setAttribute('aria-pressed','false');
+   }
    el('windowSource').textContent='共有画面取り込み';el('windowSource').setAttribute('aria-pressed','false');
    obsButton.textContent='OBS仮想カメラ';obsButton.setAttribute('aria-pressed','false');
    managedObsButton.textContent='OBS実況を開始';managedObsButton.setAttribute('aria-pressed','false');
@@ -305,9 +438,54 @@ const Playback=(()=>{
  }
  function stop(){
    if(!source)return;
+   const wasFile=sourceKind==='file';
    release();vid='';playing=false;t=0;segments=[];newSource();clearReading();resetHistory();reset();
-   el('empty').style.display='';el('status').textContent='待機中';note('ウィンドウの共有を停止しました。');
+   el('empty').style.display='';el('status').textContent='待機中';note(wasFile?'動画ファイルを閉じました。':'ウィンドウの共有を停止しました。');
  }
+ // The file stays on this PC. The page reads it through a temporary blob URL.
+ const fileButton=el('fileSource'),filePicker=document.createElement('input');
+ filePicker.type='file';filePicker.accept='video/*,.mp4,.mkv,.mov,.webm';filePicker.hidden=true;
+ document.body.append(filePicker);
+ let fileURL='';
+ const isVideoFile=file=>!!file&&(file.type.startsWith('video/')||/\.(mp4|m4v|mkv|mov|webm)$/i.test(file.name));
+ async function openFile(file){
+   if(picking)return;
+   if(!isVideoFile(file)){note('mp4 などの動画ファイルを選択してください。');return}
+   if(source)stop();
+   // Stop the YouTube source and its preview loop before showing local content.
+   pending='';ready=false;bridge?.postMessage({capture:false});
+   const old=player;player=null;old?.destroy?.();
+   if(!el('player')){const target=document.createElement('div');target.id='player';video.before(target)}
+   const token={getTracks:()=>[]};
+   source=token;sourceKind='file';
+   playing=false;vid=fileID;t=0;segments=[];camera={id:vid};
+   newSource();resetHistory();scriptLines=new ScriptLines();lastLogged='';clearReading();clearAutomaticCard(vid);reset();
+   fileURL=URL.createObjectURL(file);
+   video.muted=false;video.volume=Number(volume.value)/100;
+   video.src=fileURL;video.hidden=false;el('empty').style.display='none';
+   fileButton.textContent='動画を閉じる';fileButton.setAttribute('aria-pressed','true');
+   windowTools.hidden=false;transport.hidden=false;syncTransport();
+   try{await video.play()}catch{
+     // A decode failure is reported by the error event, which closes the file.
+     if(source===token&&!video.error)note('再生ボタン（▶）を押すと再生を始めます。',0);
+     return;
+   }
+   if(source!==token)return;
+   render();
+   note('「'+file.name+'」を再生中。対戦部分だけを読み取るには「画面設定」で範囲を選択してください。');
+ }
+ fileButton.onclick=()=>{
+   if(picking)return;
+   if(sourceKind==='file'){stop();return}
+   filePicker.value='';filePicker.click();
+ };
+ filePicker.onchange=()=>{if(filePicker.files[0])openFile(filePicker.files[0])};
+ window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files'))e.preventDefault()});
+ window.addEventListener('drop',e=>{
+   const file=e.dataTransfer?.files?.[0];
+   if(!file)return;
+   e.preventDefault();openFile(file);
+ });
  const obsButton=el('obsCameraSource'),managedObsButton=el('obsGo'),obsHost=window.chrome?.webview;
  obsButton.disabled=!obsHost||!navigator.mediaDevices?.getUserMedia;
  obsButton.onclick=()=>choose('obs');
@@ -465,6 +643,8 @@ const Playback=(()=>{
  window.addEventListener('pagehide',release);
  function localFrame(){
    if(!source||!playing||video.readyState<2)return;
+   // While a file seeks, the picture still shows the frame from before the jump.
+   if(sourceKind==='file'&&(video.seeking||replay))return;
    t=video.currentTime;
    if(windowSourceTrack&&video.requestVideoFrameCallback&&performance.now()-frameLastAt>1600){
      frameBase=null;frameMeter.textContent=frameSourceName()+'の表示：新しいコマ待ち';
@@ -516,7 +696,7 @@ const Playback=(()=>{
  // A history entry pins its own score. Only the few seconds needed for
  // finding the next pre-swing value have to stay in the rolling buffer.
  function bookmark(at){
-   if(marks.id!==vid||source)return null;
+   if(marks.id!==vid||stream())return null;
    return marks.recent.findLast(row=>row.at<=at+.001)??null;
  }
  function remember(result,r){
@@ -530,9 +710,16 @@ const Playback=(()=>{
      assessment:{...r.assessment,score:result.score,pair:r.assessment.pair?.slice()}});
  }
  function seek(at,frame=null){
-   if(!vid||source||!ready||typeof player?.seekTo!=='function'||!Number.isFinite(at))return;
+   if(!canSeek()||!Number.isFinite(at))return;
    const target=Math.max(0,at),from=t,requested=vid;
    requestedSeek=null;
+   if(sourceKind==='file'){
+     moveFile(target);
+     if(frame&&frame.session===session&&marks.id===vid)requestedSeek={target,frame,expires:performance.now()+7000};
+     video.play().catch(()=>{});
+     clearTimeout(watch);note(stamp(target)+' へ移動します。',1800);
+     return;
+   }
    try{
      if(player.seekTo(target,true)===false)throw Error();
      if(frame&&frame.session===session&&marks.id===vid){
@@ -570,7 +757,7 @@ const Playback=(()=>{
  // forced ±100, a source switch and a side swap must never count as a swing.
  function track(result,fresh){
    if(marks.id!==vid)resetMarks();
-   const enabled=!!vid&&!source&&ready&&typeof player?.seekTo==='function';
+   const enabled=canSeek();
    updateRoundButtons(enabled,roundInfo);
    const latest=liveEnd(),jump=el('toLive');
    setIfChanged(jump,'disabled',!enabled||!latest);
@@ -605,7 +792,7 @@ const Playback=(()=>{
    for(const [id,target,hint] of [['toRound',marks.start,'ラウンド開始'],['toSwing',marks.swing==null?null:Math.max(0,marks.swing-3),'評価急変の3秒前']]){
      const button=el(id);
      setIfChanged(button,'disabled',!enabled||target==null||t<=target+.1);
-     setIfChanged(button,'title',source?'ウィンドウ共有中は巻き戻せません':target==null?hint+'をまだ検出していません':hint+'　'+stamp(target)+'（ライブは巻き戻し可能な範囲のみ）');
+     setIfChanged(button,'title',stream()?'ウィンドウ共有中は巻き戻せません':target==null?hint+'をまだ検出していません':hint+'　'+stamp(target)+'（ライブは巻き戻し可能な範囲のみ）');
    }
  }
  el('toRound').onclick=()=>{
@@ -617,5 +804,5 @@ const Playback=(()=>{
  return {clearSamples(){marks.samples=[];marks.recent=[];requestedSeek=null;delete marks.swing;delete marks.beforeSwing},
    bookmark,arrival,resetMarks,clearRounds,markRound,renumber,endCrop,release,newSource,track,localFrame,sampleRect,sampleViews,seek,onSeek,
    get dual(){return selected.every(Boolean)},
-   get local(){return !!source},get editing(){return !layer.hidden},get revision(){return generation}};
+   get local(){return !!source},get file(){return sourceKind==='file'},get fileTime(){return Math.max(0,video.currentTime||0)},requestReplay,get replaying(){return !!replay},get editing(){return !layer.hidden},get revision(){return generation}};
 })();

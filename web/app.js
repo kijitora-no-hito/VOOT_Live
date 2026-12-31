@@ -537,12 +537,23 @@ for(const id of ['me','foe'])$(id).onchange=()=>{if(val(id))manual.add(id);else 
 let camera={};
 const drafts=new Map();
 $('swap').onclick=()=>swapView(false);
+// Player names stay with their side across videos, resets and restarts.
+const playerFields=['meName','foeName','meRead','foeRead'];
+function savePlayerNames(){
+ localStorage.setItem('player-names',JSON.stringify(Object.fromEntries(playerFields.map(id=>[id,val(id)]))));
+}
+try{
+ const saved=JSON.parse(localStorage.getItem('player-names')||'{}');
+ for(const id of playerFields)if(typeof saved[id]==='string')$(id).value=saved[id].slice(0,24);
+}catch{}
+for(const id of playerFields)$(id).addEventListener('input',savePlayerNames);
 function swapView(automatic){
  if(!val('me')&&!val('foe'))return;
  if(dirty)drafts.set(key(),{match:val('match'),map:val('map'),hp:val('hp'),rules:rules()});
- for(const [a,b] of [['me','foe'],['mine','theirs'],['myGauge','gauge']]){
+ for(const [a,b] of [['me','foe'],['mine','theirs'],['myGauge','gauge'],['meName','foeName'],['meRead','foeRead']]){
    const v=val(a);$(a).value=val(b);$(b).value=v;
  }
+ savePlayerNames();
  if(!automatic)for(const id of ['me','foe'])manual.add(id);
  if(automatic&&manual.has('me')!==manual.has('foe')){
    const held=manual.has('me')?'foe':'me';manual.clear();manual.add(held);
@@ -589,13 +600,13 @@ function viewpoint(call){
  if((!camera.told||camera.told!==name||camera.changed)&&!['win','replay','last'].includes(call?.kind)&&
    (camera.changed||!['special','tech','impact','burst','change','edge','danger'].includes(call?.kind))){
    const switching=camera.changed||!!camera.told;
-   const label=name+'視点'+(switching?'':'で実況します。');
+   const label=(playerName(0)||name)+'視点'+(switching?'':'で実況します。');
    camera.told=name;camera.changed=false;
    if(!switching&&['play','round','briefing'].includes(call?.kind)){
      // The opening and the camera announcement can arrive on the same frame.
-     const pair=sideName(0)+' 対 '+sideName(1);
+     const pair=introName(0)+' 対 '+introName(1);
      const intro=call.kind==='play'?call.msg[0]:call.msg[0]
-       .replace(pair,'相手は'+sideName(1)).replace('自機は'+name+'！','');
+       .replace(pair,'相手は'+introName(1)).replace('自機は'+introName(0)+'！','').replace('自機は'+name+'！','');
      call.viewIntro=true;call.msg[0]=label+(intro?'　'+intro:'');
      return call;
    }
@@ -1303,7 +1314,43 @@ class ScriptLines {
  }
 }
 const playerSlot=i=>i===(camera.seat??Number(!!camera.switched))?'1P':'2P';
+// Optional player names replace the machine as the spoken subject of each side.
+const playerName=i=>val(i?'foeName':'meName');
+const playerReading=i=>val(i?'foeRead':'meRead');
+const kanaRoman=(()=>{
+ const map=new Map(('あa いi うu えe おo かka きki くku けke こko さsa しshi すsu せse そso たta ちchi つtsu てte とto なna にni ぬnu ねne のno '+
+   'はha ひhi ふfu へhe ほho まma みmi むmu めme もmo やya ゆyu よyo らra りri るru れre ろro わwa をo んn がga ぎgi ぐgu げge ごgo ざza じji ずzu ぜze ぞzo '+
+   'だda ぢji づzu でde どdo ばba びbi ぶbu べbe ぼbo ぱpa ぴpi ぷpu ぺpe ぽpo ゔvu').split(' ').map(s=>[s[0],s.slice(1)]));
+ return value=>{
+   const s=value.normalize('NFKC').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+   let out='',double=false;
+   for(let i=0;i<s.length;i++){
+     const c=s[i];
+     if(c==='っ'){double=true;continue}
+     if(c==='ー')continue;
+     let r=map.get(c);
+     if(!r)return '';
+     const small={ゃ:'ya',ゅ:'yu',ょ:'yo'}[s[i+1]];
+     if(small&&r.endsWith('i')){r=r.slice(0,-1)+(/^(sh|ch|j)/.test(r)?small[1]:small);i++}
+     if(double){r=r[0]+r;double=false}
+     out+=r;
+   }
+   return out&&out[0].toUpperCase()+out.slice(1);
+ };
+})();
+// English speech needs Latin letters: use the name as typed, or romanize its kana.
+const playerEnglish=i=>{
+ const name=playerName(i);
+ if(!name)return '';
+ return /^[\x20-\x7e]+$/.test(name)?name:kanaRoman(playerReading(i))||kanaRoman(name);
+};
+// For introductions, keep the machine next to the player: 「（プレイヤー名）のテムジン」.
+const introName=i=>{
+ const player=playerName(i),label=abbreviated(machine(i?'foe':'me'));
+ return player?player+(label?'の'+label:''):sideName(i);
+};
 const sideName=i=>{
+ if(playerName(i))return playerName(i);
  const label=abbreviated(machine(i?'foe':'me'));
  if(!label)return cardReset?.live?playerSlot(i):i?'相手':'自機';
  return machine('me')===machine('foe')?playerSlot(i):label;
@@ -1745,9 +1792,9 @@ function briefingCall(battle){
  const stage=stageReading[val('stage')]||val('stage');
  const me=machine('me'),foe=machine('foe');
  if(!stage&&!me&&!foe)return null;
- const signature=[vid,stage,me,foe].join('/');
+ const signature=[vid,stage,me,foe,playerName(0),playerName(1)].join('/');
  if(arena.brief?.signature===signature)return arena.brief.call;
- const pairing=me&&foe?sideName(0)+' 対 '+sideName(1):me?'自機は'+sideName(0):foe?'相手は'+sideName(1):'';
+ const pairing=me&&foe?introName(0)+' 対 '+introName(1):me?'自機は'+introName(0):foe?'相手は'+introName(1):'';
  const title=[stage,pairing].filter(Boolean).join('、')+'！';
  const call=makeCall(t,title,openingDetails(t,battle),'briefing');
  call.stageIntro=!!stage;call.pairIntro=!!(me&&foe);
@@ -3145,7 +3192,7 @@ function writeHistory(at,out,kind){
  if(times.some(x=>Math.abs(at-x)<1.2))return;
  times.push(at);knownCalls.set(key,times);
  const li=document.createElement('li'),btn=document.createElement('button');
- btn.disabled=Playback.local;
+ btn.disabled=Playback.local&&!Playback.file;
  btn.type='button';btn.textContent=stamp(at)+'.'+(Math.floor(at*10+1e-6)%10);btn.title='この場面を再生';
  const scoreAtCall=Playback.bookmark(at);
  btn.onclick=()=>Playback.seek(at,scoreAtCall);
@@ -3172,20 +3219,67 @@ function writeHistory(at,out,kind){
    };
  }
 }
+// A line shown and spoken in place of the running commentary: the early call
+// of a knockout, or the introduction of an instant replay.
+let castOverride=null,replayTurn=0;
+function overrideLine(){
+ const o=castOverride;
+ if(!o)return null;
+ if(o.replay?Playback.replaying:!roundInfo.done&&roundInfo.earlyWin&&performance.now()<o.until)return o;
+ castOverride=null;
+ return null;
+}
+// The game confirms a knockout a few seconds after the last hit. The winner
+// is called as soon as the empty gauge has held, ahead of the summary line.
+function callEarlyWin(en){
+ const r=roundInfo,end=r.pendingEnd;
+ if(r.earlyWin&&!r.done&&!end){r.earlyWin=null;return}
+ if(!playing||r.done||r.earlyWin||r.replay||end?.reason!=='ko')return;
+ const winner=r.litWinner||end.winner;
+ if(winner!=='me'&&winner!=='foe')return;
+ r.earlyWin={winner,at:t};
+ const side=Number(winner==='foe');
+ // Whatever was being said is dropped: the result comes first.
+ SpeechOutput.stop(true);
+ if(SportsCast.callWin(side,en))return;
+ const line=SportsCast.decided(side,en,t);
+ castOverride={headline:$('commentary').checked?line:'',analysis:'',until:performance.now()+4000};
+ writeHistory(t,{headline:line,analysis:''},'win');
+ if($('voice').checked)SpeechOutput.say(en?line:pronounceLine(line),'',false,3);
+}
+// A finishing blow is followed by the result, never by a replay.
+function replayBlocked(){
+ const r=roundInfo;
+ return !!(r.pendingEnd||r.done||r.replay||r.earlyWin);
+}
+function replayIntro(call,en){
+ const [headline,note]=SportsCast.replayLines(call,en,replayTurn++);
+ const analysis=$('insight').checked?note:'';
+ castOverride={replay:true,headline:$('commentary').checked?headline:'',analysis};
+ SpeechOutput.stop(true);
+ writeHistory(t,{headline,analysis},'replay');
+ if(playing&&$('voice').checked)SpeechOutput.say(en?headline:pronounceLine(headline),en?analysis:pronounceLine(analysis),false,3);
+}
 function speak(out,call){
  if(!playing||!$('voice').checked||!call)return;
  const id=call.t+'/'+out.headline+'\n'+out.analysis;
  if(!out.headline&&!out.analysis||id===spoken||call.kind==='win'&&roundInfo.spokenWin)return;
+ // The early call has the floor until the result is confirmed.
+ if(call.kind!=='win'&&roundInfo.earlyWin&&!roundInfo.done)return;
  spoken=id;
  if(call.kind==='win')roundInfo.spokenWin=true;
- const priority=call.kind==='win'?3:call.quickId?2:1;
+ // 3 cuts in, 2 may cut the analyst short, 0 is said only when nobody is talking.
+ const early=call.kind==='win'&&roundInfo.earlyWin?.winner===roundInfo.winner;
+ const priority=call.kind==='win'?(early?2:3):call.quickId||call.kind==='impact'&&call.impact?.damage>=10?2:call.kind==='burst'?0:1;
  if(val('language')==='en'){SpeechOutput.say(out.headline,out.analysis,false,priority);return}
  SpeechOutput.say(pronounceLine(out.headline,call),pronounceLine(out.analysis,call),false,priority);
 }
 function pronounceLine(line,call={}){
  const reading=phrase=>phrase.replaceAll('技名','わざめい').replaceAll('1P','ワンピー').replaceAll('2P','ツーピー').replaceAll('🍈','メロン').replaceAll('エビ燕','エビつばめ').replaceAll('前ビ','まえビ').replaceAll('前スラ','まえスラ').replaceAll('斜めスラ','ななめスラ').replaceAll('空前ボム','くうまえボム').replaceAll('CW','シーダブリュー').replaceAll('RW','アールダブリュー').replaceAll('SLC','エスエルシー').replaceAll('S核','エスかく').replaceAll('CD特攻','シーディーとっこう').replaceAll('ABO','エービーオー').replaceAll('1本','いっぽん').replaceAll('一本','いっぽん').replaceAll('二本','にほん').replaceAll('三本','さんぼん').replaceAll('四本','よんほん').replaceAll('五本','ごほん').replaceAll('六本','ろっぽん').replaceAll('七本','ななほん').replaceAll('八本','はっぽん').replaceAll('九本','きゅうほん');
  // Apply pronunciation overrides only to the Japanese speech, never to captions.
- const spokenLine=SituationLines.pronounce(line);
+ // A player's reading replaces the displayed name, longest name first.
+ const players=[0,1].map(i=>[playerName(i),playerReading(i)]).filter(([name,read])=>name&&read&&name!==read).sort((a,b)=>b[0].length-a[0].length);
+ const spokenLine=players.reduce((s,[name,read])=>s.replaceAll(name,read),SituationLines.pronounce(line));
  return call.tech&&call.reading?spokenLine.split(call.tech.label).map(reading).join(call.reading):reading(spokenLine);
 }
 // Keep the existing subtitle preference. Other items use the same free-space
@@ -3612,7 +3706,14 @@ function render(){
  const {reason}=result,score=awaitingCard?0:result.score,on=$('meter').checked&&!awaitingCard&&!endedVideo;
  const call=endedVideo||LiveSubtitles.active||awaitingCard?null:viewpoint(commentaryFor(result,cue,check));
  const pair=splitCommentary(call);
- const [headline,analysis]=val('language')==='en'?EnglishCast.lines(call,result,pair):pair.map(SituationLines.display);
+ const inEnglish=val('language')==='en';
+ callEarlyWin(inEnglish);
+ let [headline,analysis]=SportsCast.lines(call,inEnglish?EnglishCast.lines(call,result,pair):pair.map(SituationLines.display),inEnglish);
+ const inserted=overrideLine();
+ if(inserted)[headline,analysis]=[inserted.headline,inserted.analysis];
+ // "Who takes it?" makes no sense once the winner has been called.
+ const told=!!roundInfo.earlyWin&&call?.kind==='replay';
+ if(told)headline=analysis='';
  setIfChanged($('swap'),'disabled',!val('me')&&!val('foe'));
  const reversed=camera.seat??camera.switched;
  text('meLabel',(reversed?'2P':'1P')+' 自機（上段・赤）');
@@ -3629,7 +3730,8 @@ function render(){
  const clamped=Math.max(-100,Math.min(100,score));
  const labels=[machine('me'),machine('foe')];
  const mirror=labels[0]&&labels[0]===labels[1];
- const [left,right]=labels.map((name,i)=>name?(mirror?playerSlot(i)+' ':'')+name:playerSlot(i));
+ const english=val('language')==='en';
+ const [left,right]=labels.map((name,i)=>(english?playerEnglish(i):playerName(i))||(name?(mirror?playerSlot(i)+' ':'')+name:playerSlot(i)));
  const top=score>0?left:right;
  const gainPins=[0,0],gainTickets=[];
  const change=changesForBar({epoch:gainEpoch,on:on&&!!vid,left,right,
@@ -3655,17 +3757,19 @@ function render(){
  if(notice)out.caption={...out.caption,notice};
  showGains(out);
  $('panel').classList.toggle('finished',out.final);
- if(vid)text('status',(playing?'● ':'Ⅱ ')+(LiveSubtitles.active?'英訳中':awaitingCard?'対戦の判別待ち':Playback.local?'ウィンドウ':guided&&analysisOn?'収録解説':talk?'自動実況':analysisOn?'解説':$('voice').checked?'音声実況':'対戦映像')+'　'+stamp(t));
+ if(vid)text('status',(playing?'● ':'Ⅱ ')+(LiveSubtitles.active?'英訳中':awaitingCard?'対戦の判別待ち':Playback.file?'動画ファイル':Playback.local?'ウィンドウ':guided&&analysisOn?'収録解説':talk?'自動実況':analysisOn?'解説':$('voice').checked?'音声実況':'対戦映像')+'　'+stamp(t));
  if(endedVideo)text('status','再生終了');
  if(testing)out.debug=[ready,playing,player?.getPlayerState?.(),t,$('status').innerText,seen,typeof decoding==='boolean'&&decoding,window.debugFrame,window.clockTest,tracker.top?.slice(0,3)];
  if(bridge){
    const signature=JSON.stringify(out);
    if(signature!==lastDisplay){bridge.postMessage(out);lastDisplay=signature}
  }
- if(call){
+ if(call&&!inserted&&!told){
    const lines={headline,analysis};
    writeHistory(call.t,$('voice').checked?lines:out,call.kind);
    speak(lines,call);
+   if(playing)SportsCast.cue(call,inEnglish);
+   if(playing&&call.kind==='impact'&&call.impact&&!['trade','close'].includes(call.emotion))Playback.requestReplay(call.t,call.impact.damage,()=>replayIntro(call,inEnglish));
  }
  if(check)distanceCast(result);
 }
@@ -3819,9 +3923,13 @@ function restoreBookmark(frame){
 }
 window.onYouTubeIframeAPIReady=()=>{if(pending)openVideo(pending,pendingStart)};
 function pollPlayback(){
- if(Playback.local){Playback.localFrame();return}
- if(!ready||!vid)return;
- let now=Math.max(0,player.getCurrentTime()||0);
+ // A local file has a timeline: handle its jumps like a YouTube seek.
+ const file=Playback.file;
+ if(Playback.local&&!file){Playback.localFrame();return}
+ // During an instant replay the match clock waits where play left off.
+ if(Playback.replaying){render();return}
+ if(!file&&!ready||!vid)return;
+ let now=file?Playback.fileTime:Math.max(0,player.getCurrentTime()||0);
  const jumped=Math.abs(t-now)>2||now<t-.4;
  const frame=Playback.arrival(now,jumped);
  const seek=jumped||!!frame;
@@ -3844,7 +3952,9 @@ function pollPlayback(){
  }
  if((seek||cut)&&!restored)applyFloor(arena.name||next?.[1]||'');
 
- render();
+ // localFrame reads the picture and renders while the file is playing.
+ if(file&&playing)Playback.localFrame();
+ else render();
 }
 setInterval(pollPlayback,250);
 let rawBars=[0,0];
@@ -4063,6 +4173,7 @@ bridge?.addEventListener('message',async e=>{
    }
    if(e.data.rangeSpeakers){SpeechOutput.updateRange(e.data.rangeSpeakers);return}
    if(e.data.rangeVoiceError){SpeechOutput.rangeError();return}
+   if(e.data.ttsId!=null){SpeechOutput.ttsReply(e.data);return}
    if(e.data.translation){LiveSubtitles.receive(e.data.translation);return}
    if(e.data.commentaryError){SituationLines.fail(e.data.commentaryError);return}
    if(e.data.commentaryTables){commentaryEditor.receive(e.data.commentaryTables);return}

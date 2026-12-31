@@ -63,7 +63,7 @@ const SpeechOutput=(()=>{
  }
  // A request id and a cancellation signal prevent delayed speech from resuming
  // after a camera change, an impact, a pause or a change of voice.
- let busy=false,queued=null,previewing=false;
+ let busy=false,queued=null,previewing=false,part=0;
  const volume=el('voiceVolume');
  const savedVolume=Number(localStorage.getItem('cast-volume')??100);
  volume.value=Number.isFinite(savedVolume)?savedVolume:100;
@@ -86,9 +86,39 @@ const SpeechOutput=(()=>{
  let catalog=[],rangeActive=false;
  const rangeKey=()=>english?'range-speaker-en':'range-speaker-ja';
  const identity=name=>name.toLowerCase().replace(/^microsoft\s+/,'').split(/ (?:desktop|online|[-(])/)[0];
+ // While recording, Windows voices are rendered to WAV by the host and played
+ // through the recorder, so that the narration becomes part of the file.
+ let ttsSeq=0,hosted=null,thirdHandle=null;
+ const ttsWaits=new Map();
+ function hostWav(voiceIndex,text,rate,pitch=0){
+   return new Promise(resolve=>{
+     if(!host){resolve(null);return}
+     const id=++ttsSeq;
+     const timer=setTimeout(()=>{ttsWaits.delete(id);resolve(null)},4000);
+     ttsWaits.set(id,audio=>{clearTimeout(timer);resolve(audio?Uint8Array.from(atob(audio),c=>c.charCodeAt(0)).buffer:null)});
+     host.postMessage({tts:{id,voice:voiceIndex,text,rate,pitch}});
+   });
+ }
+ // Sports style raises the voice on an exclaimed line.
+ const hype=text=>typeof SportsCast==='object'&&SportsCast.on&&/[!！]/.test(text);
+ function ttsReply(data){
+   const done=ttsWaits.get(data.ttsId);
+   if(done){ttsWaits.delete(data.ttsId);done(data.audio)}
+ }
+ const sapiFor=name=>catalog.find(v=>v.lang===(english?'en':'ja')&&identity(v.name)===identity(name));
+ const sapiRate=()=>english?2:4;
+ function third(text,pitch=0){
+   const id=Number(rangeSpeaker.value),cue={rangeVoice:{id,volume:volume.valueAsNumber,text,pitch}};
+   if(!Recorder.active){host.postMessage(cue);return}
+   hostWav(id,text,sapiRate(),pitch).then(bytes=>{
+     if(!bytes){host.postMessage(cue);return}
+     thirdHandle?.stop();thirdHandle=Recorder.play(bytes,volume.valueAsNumber/100);
+   });
+ }
  function stopRange(){
    if(rangeActive)host?.postMessage({rangeVoice:null});
    rangeActive=false;
+   thirdHandle?.stop();thirdHandle=null;
  }
  function updateRange(list=catalog){
    catalog=list;
@@ -117,10 +147,52 @@ const SpeechOutput=(()=>{
      '別のWindows音声が見つからないため、実況2を休止しています。':'対戦中に1秒ごとに間合いを確認し、変化したときだけ別の声で伝えます。';
  }
  const rangeEnabled=()=>!!host&&enabled()&&!previewing&&volume.valueAsNumber>0&&range.checked&&!rangeSpeaker.disabled&&!!rangeSpeaker.value;
+ // The caller shares the third voice. Its call is never cut by a range cue.
+ let callerUntil=0;
+ // In Japanese the caller can also be a VOICEVOX character such as ずんだもん.
+ const callerVoice=el('callerVoice');
+ async function listCallerVoices(){
+   const saved=localStorage.getItem('caller-voice')||'';
+   const options=[new Option('実況2と同じ声','')];
+   try{
+     const list=await (await vox('speakers',AbortSignal.timeout(3000))).json();
+     for(const v of list)for(const s of v.styles)if(Number.isInteger(s.id)&&(!s.type||s.type==='talk'))options.push(new Option('VOICEVOX：'+v.name+'（'+s.name+'）',String(s.id)));
+   }catch{}
+   callerVoice.replaceChildren(...options);
+   if(options.some(o=>o.value===saved))callerVoice.value=saved;
+ }
+ callerVoice.onchange=()=>localStorage.setItem('caller-voice',callerVoice.value);
+ async function voxCaller(text,level){
+   try{
+     const signal=AbortSignal.timeout(4000),id=callerVoice.value;
+     const query=await (await vox('audio_query?'+new URLSearchParams({text,speaker:id}),signal,{method:'POST'})).json();
+     query.speedScale=1.2;
+     if(typeof query.intonationScale==='number')query.intonationScale=level>1?1.8:1.5;
+     if(level>1&&typeof query.pitchScale==='number')query.pitchScale+=.04;
+     if(level>1&&typeof query.volumeScale==='number')query.volumeScale=1.3;
+     const blob=await (await vox('synthesis?speaker='+encodeURIComponent(id),signal,{
+       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query)
+     })).blob();
+     const gain=volume.valueAsNumber/100;
+     if(Recorder.active){thirdHandle?.stop();thirdHandle=Recorder.play(await blob.arrayBuffer(),gain);return}
+     const audio=new Audio(URL.createObjectURL(blob));
+     audio.volume=gain;audio.onended=audio.onerror=()=>URL.revokeObjectURL(audio.src);
+     await audio.play();
+   }catch{}
+ }
+ // level 2 is a big call: a higher, louder voice.
+ function sayCaller(text,level=1){
+   if(!text||!enabled()||previewing||!volume.valueAsNumber)return false;
+   if(!english&&callerVoice.value){callerUntil=performance.now()+1800;void voxCaller(text,level);return true}
+   if(!host||!rangeSpeaker.value)return false;
+   rangeActive=true;callerUntil=performance.now()+1800;
+   third(text,level>1?5:2);
+   return true;
+ }
  function sayRange(text){
-   if(!text||!rangeEnabled())return false;
+   if(!text||!rangeEnabled()||performance.now()<callerUntil)return false;
    rangeActive=true;
-   host.postMessage({rangeVoice:{id:Number(rangeSpeaker.value),volume:volume.valueAsNumber,text}});
+   third(text);
    return true;
  }
  range.onchange=()=>{localStorage.setItem('cast-range',String(range.checked));updateRange()};
@@ -145,9 +217,10 @@ const SpeechOutput=(()=>{
  }
  function stop(keepRange=false){
    if(keepRange!==true)stopRange();
-   busy=false;queued=null;previewing=false;
+   busy=false;queued=null;previewing=false;part=0;
    serial++;
    if(active){active.abort();active=null}
+   if(hosted){const h=hosted;hosted=null;h.stop()}
    if(player){
      player.muted=true;player.onended=player.onerror=null;
      player.pause();player.removeAttribute('src');player=null;
@@ -229,10 +302,25 @@ const SpeechOutput=(()=>{
        notify(roleNames[i]+'に使える別の'+locale()+'音声がありません。字幕で続けます。',true);
        next();return;
      }
+     const sapi=Recorder.active&&sapiFor(person(v));
+     if(sapi){
+       hostWav(sapi.id,text,sapiRate()+(hype(text)?1:0),hype(text)?4:0).then(bytes=>{
+         if(!current(token))return;
+         if(!bytes){utter(v);return}
+         preferred[i]=voiceId(v);
+         const h=hosted=Recorder.play(bytes,volume.valueAsNumber/100);
+         h.done.then(ok=>{if(hosted===h)hosted=null;if(ok&&current(token))next()});
+       });
+       return;
+     }
+     utter(v);
+   }
+   function utter(v){
      const u=new SpeechSynthesisUtterance(text);
      u.volume=volume.valueAsNumber/100;
      u.voice=v;u.lang=v.lang;u.rate=english?1.12:1.5;
      if(el('expressive').checked&&/[！!]/.test(text))u.pitch=1.09;
+     if(hype(text)){u.pitch=1.3;u.rate*=1.06}
      u.onstart=()=>{
        if(!current(token)){
          if(!enabled()&&!previewing)window.speechSynthesis?.cancel();
@@ -261,6 +349,7 @@ const SpeechOutput=(()=>{
    signal.throwIfAborted();
    query.speedScale=1.5;
    if(el('expressive').checked&&/[！!]/.test(text)&&typeof query.intonationScale==='number')query.intonationScale=1.15;
+   if(hype(text)&&typeof query.intonationScale==='number')query.intonationScale=1.5;
    return (await vox('synthesis?speaker='+encodeURIComponent(id),signal,{
      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(query)
    })).blob();
@@ -268,9 +357,11 @@ const SpeechOutput=(()=>{
  function say(headline,analysis='',preview=false,priority=1){
    // Only an explicit audition can speak with automatic reading switched off.
    if(!volume.valueAsNumber||voice.disabled||(!preview&&!enabled()))return;
-   if(busy&&!preview&&!el('expressive').checked){
+   // A round result (priority 3) cuts in at once instead of waiting its turn.
+   // An important call (priority 2) also cuts the analyst's line short.
+   if(busy&&!preview&&!el('expressive').checked&&priority<3&&!(priority===2&&part===1)){
      // Keep one relevant follow-up. Do not build a backlog of stale calls.
-     if(!queued||priority>=queued.priority)queued={headline,analysis,priority};
+     if(priority>0&&(!queued||priority>=queued.priority))queued={headline,analysis,priority,at:performance.now()};
      return;
    }
    stop(!preview);
@@ -278,12 +369,15 @@ const SpeechOutput=(()=>{
    const token=++serial;
    function deliver(i){
      if(!current(token))return;
-     if(i>1){
-       busy=false;previewing=false;
+     // With a call waiting, the analyst gives up the turn.
+     if(i>1||i&&queued){
+       busy=false;previewing=false;part=0;
        const next=queued;queued=null;
-       if(next)say(next.headline,next.analysis,false,next.priority);
+       // A call that waited too long describes a moment that has passed.
+       if(next&&performance.now()-next.at<(next.priority>1?4000:2200))say(next.headline,next.analysis,false,next.priority);
        return;
      }
+     part=i;
      const text=i?analysis:headline;
      const next=()=>deliver(i+1);
      if(!text)return next();
@@ -310,6 +404,11 @@ const SpeechOutput=(()=>{
          const blob=await synthesize(text,roles[i].value,task.signal);
          if(!current(token))return;
          if(!blob.size||task.signal.aborted)throw Error('empty');
+         if(Recorder.active){
+           const h=hosted=Recorder.play(await blob.arrayBuffer(),volume.valueAsNumber/100);
+           h.done.then(ok=>{if(hosted===h)hosted=null;if(ok)complete(false)});
+           return;
+         }
          url=URL.createObjectURL(blob);
          const audio=player=new Audio(url);
          audio.volume=volume.valueAsNumber/100;
@@ -343,5 +442,7 @@ const SpeechOutput=(()=>{
  el('testSpeech').onclick=()=>english?say('Round one. What’s the opening move?', 'Watch the distance between them.',true):say('実況です。開幕の選択は？','解説です。最初の一手に注目です。',true);
  window.speechSynthesis?.addEventListener?.('voiceschanged',windowsList);
  ready=refresh();
- return {say,stop,clearPending,reset,reply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,stopRange};
+ void listCallerVoices();
+ el('reloadSpeakers').addEventListener('click',()=>void listCallerVoices());
+ return {say,stop,clearPending,reset,reply,ttsReply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,sayCaller,stopRange};
 })();

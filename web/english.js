@@ -66,7 +66,10 @@ const EnglishCast=(()=>{
    22027:['Raiden is pinned at the edge.','Battler closes in. What will Raiden do?'],
    22031:['Raiden fires the laser.','Right across Battler’s path.']
  };
- const name=i=>pilots[machines.indexOf(val(i?'foe':'me'))]||(i?'the opponent':'our pilot');
+ const pilotOf=i=>pilots[machines.indexOf(val(i?'foe':'me'))]||'';
+ const name=i=>playerEnglish(i)||pilotOf(i)||(i?'the opponent':'our pilot');
+ // Introductions keep the machine: "Kijitora on Temjin".
+ const entrant=i=>playerEnglish(i)&&pilotOf(i)?playerEnglish(i)+' on '+pilotOf(i):cap(side(i));
  const side=i=>name(i)===name(1-i)?(i?'Their ':'Our ')+name(i):name(i);
  const cap=s=>s[0].toUpperCase()+s.slice(1);
  function make(c,battle,original){
@@ -122,7 +125,7 @@ const EnglishCast=(()=>{
    switch(c.kind){
      case 'guide': {const lines=chapters[c.t];if(lines)return original[0]?[...lines]:['',lines.join(' ')];break}
      case 'view':return [pov,''];
-     case 'briefing':return [prefix+[val('stage').replaceAll('_',' '),a+' versus '+b].filter(Boolean).join('. ')+'.',original[1]?intro():''];
+     case 'briefing':return [prefix+[val('stage').replaceAll('_',' '),entrant(0)+' versus '+entrant(1)].filter(Boolean).join('. ')+'.',original[1]?intro():''];
      case 'round':return [prefix+'Round '+n+'. '+pick('What’s the opening move?','How will they start?','Who will act first?'), original[1]?(n===1?intro():outlook()):''];
      case 'clock':return [c.seconds+' '+(c.seconds===1?'second':'seconds')+' left.',original[1]?leader+' What can the other side do with the time left?':''];
      case 'last':return ['The last attempt misses.','There’s no time for another one.'];
@@ -175,5 +178,5 @@ const EnglishCast=(()=>{
    }
    return c.english;
  }
- return {lines,terms,pilot:n=>pilots[machines.indexOf(seriesName(n))]||n};
+ return {lines,terms,who:i=>cap(side(i)),pilot:n=>pilots[machines.indexOf(seriesName(n))]||n};
 })();
