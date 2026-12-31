@@ -1180,6 +1180,7 @@ function detect(data,hud,card=Briefing.read(data),visibleReady,view){
    if(end.reason==='time'&&t>end.at&&haveBars()&&Math.abs(life[0]-life[1])>=2)
      end.winner=life[0]>life[1]?'me':'foe';
  }
+ lostSliver(num);
  followRounds(pair,num);
  if($('autoTime').checked&&num===autoSec&&clockTime===t&&timerHasMoved(num))roundInfo.timerMoved=true;
  collectBattleFrame(pair?data:null,num!=null&&num===autoSec&&clockTime===t);
@@ -2307,6 +2308,20 @@ function followRounds(pair,num){
  if(!untimed&&num<=72||pair.some(n=>n<90))r.active=true;
  if(r.pendingEnd?.reason==='time'&&num===0&&prior===0&&t>r.pendingEnd.at)
    r.pendingEnd.winner=Math.abs(pair[0]-pair[1])<2?null:pair[0]>pair[1]?'me':'foe';
+}
+// The HUD has gone and no result was read. A side that was blinking on its
+// last sliver while the clock still ran has lost. The usual reading of the
+// win lamps settles first; this only catches a round they missed.
+function lostSliver(num){
+ const r=roundInfo;
+ if(!playing||!vid||r.done||r.replay||!r.active)return;
+ const i=rawBars[0]<=5?0:rawBars[1]<=5?1:-1;
+ if(num>0&&i>=0&&rawBars[1-i]>=rawBars[i]+10)r.low={side:i,at:t};
+ const low=r.low;
+ if(!low||t<low.at||t-low.at>7){if(low&&(t<low.at||t-low.at>7))r.low=null;return}
+ if(num>0||clockTime>t||t-clockTime<4.5||t-low.at<4.5)return;
+ rememberFinalHit(low.side);
+ finishRound(low.side?'me':'foe','ko');
 }
 function finishByTime(pair){
  finishRound(pair[0]===pair[1]?'draw':pair[0]>pair[1]?'me':'foe','time');

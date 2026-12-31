@@ -8,7 +8,7 @@ const Recorder=(()=>{
  let ctx=null,sink=null,recorder=null,capture=null,chunks=[],active=false,startedAt=0,timer=0,last=null;
  // A long recording is written to disk piece by piece through the app, so
  // that it never has to fit in memory. file: its name, sent: bytes written.
- let file='',sent=0,writing=Promise.resolve(),direct=false,held=false,finished=null;
+ let session=0,file='',sent=0,writing=Promise.resolve(),direct=false,held=false,finished=null;
  const supported=!!navigator.mediaDevices?.getDisplayMedia&&typeof window.MediaRecorder==='function'&&typeof window.CropTarget==='function';
  // The element source is permanent, so the video keeps playing through this
  // graph after the first recording as well.
@@ -81,7 +81,7 @@ const Recorder=(()=>{
      recorder.onstop=()=>void writing.then(save);
      track.addEventListener('ended',()=>stop(),{once:true});
      recorder.start(1000);
-     active=true;startedAt=performance.now();
+     active=true;startedAt=performance.now();session++;
      button.setAttribute('aria-pressed','true');document.body.classList.add('recording');
      label();timer=setInterval(label,500);
      say('録画中です。映像の枠内に見えているものが、そのまま動画になります。');
@@ -121,5 +121,5 @@ const Recorder=(()=>{
  if(!supported)button.title='この環境では録画を使えません。';
  button.onclick=()=>{if(active)stop();else void start()};
  window.addEventListener('pagehide',stop);
- return {start,stop,pause,resume,play,get active(){return active},get held(){return held},get last(){return last},get finished(){return finished}};
+ return {start,stop,pause,resume,play,get active(){return active},get session(){return session},get held(){return held},get last(){return last},get finished(){return finished}};
 })();

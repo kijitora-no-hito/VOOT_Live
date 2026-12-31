@@ -23,13 +23,13 @@ const Series=(()=>{
  // the next match.
  const edge=3,lead=2.6,tail=1.3,slow=.6,scanRate=4;
  let source=null,matches=[],score=[0,0],match=null,round=null,key='',lastStart=-Infinity,due=null,busy=false,over=false,talked=0;
- let names=['',''],english=false,run=0,expectPlay=false;
+ let names=['',''],english=false,run=0,expectPlay=false,opened=false,filmed=0,lastSeek=-Infinity;
  const goal=()=>Math.max(1,Math.min(99,Math.round(Number(target.value))||11));
  const roundsToWin=()=>Math.max(1,Math.min(5,Number(perMatch.value)||2));
  const L=(ja,en)=>english?en:ja;
 
  function reset(){
-   matches=[];score=[0,0];match=round=null;key='';lastStart=-Infinity;due=null;over=false;talked=0;
+   matches=[];score=[0,0];match=round=null;key='';lastStart=-Infinity;due=null;over=false;talked=0;opened=false;
    show();
  }
  function show(){
@@ -37,13 +37,40 @@ const Series=(()=>{
    if(status.textContent!==text)status.textContent=text;
  }
  // The winner of a round whose result was never shown: whoever had more left.
- function closeRound(now){
+ function closeRound(now,live=false){
    const r=round;
    if(!r||r.winner!=null)return;
    if(!r.last){match.rounds.pop();return}
    const d=r.last.pair[0]-r.last.pair[1];
    r.winner=d>0?'me':d<0?'foe':'draw';r.style='';r.guessed=true;r.end=r.last.t;
-   decide(now,false);
+   decide(now,live);
+ }
+ const roundWins=m=>[0,1].map(i=>m.rounds.filter(r=>r.winner===(i?'foe':'me')).length);
+ // A round settled by what was left: the win lamps of the next round say
+ // who really took it.
+ function checkGuess(r){
+   const m=match;
+   if(!m||m.winner!=null||!r.tally||!round)return;
+   const before=m.rounds.filter(x=>x.winner!=null&&x.n<round.n),open=before.filter(x=>x.guessed&&!x.checked);
+   if(open.length!==1||r.tally[0]+r.tally[1]!==before.length)return;
+   const wins=[0,1].map(i=>before.filter(x=>x.winner===(i?'foe':'me')).length);
+   if(wins[0]+wins[1]!==before.length)return;
+   if(wins[0]!==r.tally[0])open[0].winner=r.tally[0]>wins[0]?'me':'foe';
+   open[0].checked=true;
+ }
+ // The match was called on a guessed round, yet its next round begins: the
+ // guess was wrong and the match goes on.
+ function reopen(r){
+   const m=match,g=m?.rounds.findLast(x=>x.guessed&&!x.checked);
+   if(!m||m.winner==null||!g||!due||due.from!==m.end||r.number!==m.rounds.at(-1).n+1)return;
+   const kept=g.winner;
+   g.winner=kept==='me'?'foe':'me';
+   const wins=roundWins(m);
+   if(wins.some(n=>n>=roundsToWin())){g.winner=kept;return}
+   g.checked=true;
+   score[m.winner]--;
+   m.winner=null;m.end=null;m.wins=wins;m.score=null;
+   over=false;due=null;
  }
  function decide(now,live){
    const m=match;
@@ -72,6 +99,7 @@ const Series=(()=>{
    if(id!==key){
      // The next round is already under way: the studio comes now, and the
      // round is then shown again from its start.
+     reopen(r);
      if(due&&r.start>due.from){due.at=now;due.resume=Math.max(due.from,r.start-1.2);return}
      key=id;
      closeRound(now);
@@ -90,6 +118,7 @@ const Series=(()=>{
    }
    const q=round;
    if(!q||q.winner!=null)return;
+   checkGuess(r);
    if(pair&&!r.done&&!r.replay&&!Playback.replaying){
      const p=q.last;
      if(p){
@@ -116,9 +145,24 @@ const Series=(()=>{
  // names: how both sides are shown. Called for every evaluated frame.
  function update(now,pair,r,active,shown,en){
    names=shown;english=en;
+   // A recording that starts before any match is decided is a programme of
+   // its own: the series begins again, with its opening inside the file.
+   if(Recorder.active&&Recorder.session!==filmed){
+     filmed=Recorder.session;
+     if(on.checked&&!matches.some(m=>m.winner!=null)){abort();reset()}
+   }
    if(busy)return;
    if(vid!==source){source=vid;reset()}
    if(!active)return;
+   // A series opens in the studio, before its first match.
+   if(!opened&&on.checked&&Playback.file&&!video.paused&&!matches.length){
+     opened=true;
+     if(!r.started||r.done){
+       const script=openScript();
+       void interlude({opening:true,talk:true,over:false,resume:null,script,ai:rewrite(script)});
+       return;
+     }
+   }
    track(now,pair,r);
    if(due&&(!on.checked||!Playback.file))due=null;
    if(due&&now>=due.at&&!Playback.replaying&&!video.paused){const plan=due;due=null;void interlude(plan)}
@@ -127,6 +171,8 @@ const Series=(()=>{
 
  // ---- statistics -------------------------------------------------------
  const turned=h=>h.gap>0&&h.damage>h.gap;
+ // A gauge flickers by a point or two between frames. That is not a hit.
+ const real=h=>h.damage>=3;
  function tally(list){
    const s=[0,1].map(()=>({wins:0,rounds:0,ko:0,lead:0,big:0,chip:0,chipSum:0,max:0,dealt:0}));
    let even=0,turns=0,rounds=0;
@@ -137,7 +183,7 @@ const Series=(()=>{
        const w=r.winner==='me'?0:r.winner==='foe'?1:-1;
        if(w>=0){s[w].rounds++;if(['heavy','chip','normal'].includes(r.style))s[w].ko++}
        for(const i of [0,1])s[i].lead+=r.lead[i];
-       for(const h of r.hits){
+       for(const h of r.hits.filter(real)){
          const by=s[1-h.side];
          by.dealt+=h.damage;by.max=Math.max(by.max,h.damage);
          if(h.damage>=20)by.big++;else if(h.damage<10){by.chip++;by.chipSum+=h.damage}
@@ -158,7 +204,7 @@ const Series=(()=>{
        from:sec(m.start),to:m.end==null?null:sec(m.end),
        rounds:m.rounds.map(r=>({round:r.n,winner:r.winner==='me'?names[0]:r.winner==='foe'?names[1]:r.winner,finish:r.style,guessed:!!r.guessed,
          leadSeconds:r.lead.map(sec),evenSeconds:sec(r.even),leadChanges:r.turns,
-         hits:r.hits.map(h=>({at:Math.round(h.at*10)/10,by:names[1-h.side],damage:h.damage,tookLead:turned(h)}))}))}))
+         hits:r.hits.filter(real).map(h=>({at:Math.round(h.at*10)/10,by:names[1-h.side],damage:h.damage,tookLead:turned(h)}))}))}))
    };
  }
  function markdown(data){
@@ -251,6 +297,16 @@ const Series=(()=>{
        :big>=0&&chip===big?L(names[big]+'は大きな一撃も、細かい削りも上回っています。',names[big]+' is ahead on the big hits and on the small ones.')
        :L('細かい削りは'+A+'が'+a.chip+'回、'+B+'が'+b.chip+'回です。','Small hits: '+a.chip+' for '+A+', '+b.chip+' for '+B+'.')});
    }
+ }
+ function openScript(){
+   const N=goal(),n=Number(every.value)||0,[A,B]=names;
+   return [
+     {who:0,board:scoreBoard(L(N+'本先取','First to '+N)),text:L('VOOT LIVEの時間です。'+A+' 対 '+B+'、'+N+'本先取のシリーズをお届けします。','This is VOOT LIVE. '+A+' against '+B+', and the first to '+N+' wins the series.')},
+     {who:1,text:L('先に'+N+'勝したほうがシリーズの勝者です。'+(n?'放送席では'+(n>1?n+'試合ごとに':'1試合ごとに')+'、ここまでの流れを振り返っていきます。':'どちらが流れをつかむのか、注目です。'),
+       'Whoever gets to '+N+' first takes it. '+(n?'We will look back from the booth every '+(n>1?n+' matches.':'match.'):'Let’s see who takes control.'))},
+     {who:2,text:L('両選手、準備はいいか！　シリーズ、開幕！','Both players are ready! The series starts now!')},
+     {who:0,text:L('それでは第1試合です。','Here is match one.')}
+   ];
  }
  function midScript(){
    const N=goal(),k=matches.length,recent=matches.slice(talked),[A,B]=names,out=[];
@@ -443,7 +499,8 @@ const Series=(()=>{
  }
  // The talk between two matches is passed at speed, unseen and unheard, until
  // the next match is recognised. The recording waits meanwhile.
- async function skipAhead(from,alive){
+ // margin: how far after `from` the next match must begin to count.
+ async function skipAhead(from,alive,margin=.5){
    const volume=video.volume,rate=video.playbackRate;
    Recorder.pause();
    curtain.querySelector('b').textContent=L('次の試合へ','NEXT MATCH');
@@ -456,8 +513,8 @@ const Series=(()=>{
      await wait(90);
      if(video.ended||video.duration-video.currentTime<.6){ended=true;break}
      if(video.paused){expectPlay=true;video.play().catch(()=>{})}
-     const brief=lastCall?.kind==='briefing'&&lastCall.t>from+.5?lastCall.t:null;
-     const begun=roundInfo.started&&!roundInfo.done&&roundInfo.start>from+.5?roundInfo.start:null;
+     const brief=lastCall?.kind==='briefing'&&lastCall.t>from+margin?lastCall.t:null;
+     const begun=roundInfo.started&&!roundInfo.done&&roundInfo.start>from+margin?roundInfo.start:null;
      if(brief!=null||begun!=null){found=Math.max(from,Math.min(brief??Infinity,begun??Infinity)-1.2);break}
    }
    if(!alive()){video.volume=volume;video.playbackRate=rate;return}
@@ -505,7 +562,8 @@ const Series=(()=>{
        return;
      }
      if(plan.resume!=null)await jump(plan.resume);
-     else if(cut.checked)await skipAhead(from,alive);
+     // After the opening the first match may begin right where the video stands.
+     else if(cut.checked)await skipAhead(from,alive,plan.opening?-1:.5);
      else{expectPlay=true;video.play().catch(()=>{})}
    }finally{
      if(alive()){SpeechOutput.hush(false);busy=false;key=''}
@@ -522,10 +580,101 @@ const Series=(()=>{
  }
  video.addEventListener('play',()=>{
    if(expectPlay){expectPlay=false;return}
-   if(busy&&!studio.hidden)abort();
+   if(!busy||studio.hidden)return;
+   // A jump in the video starts it again: the studio carries on. Pressing
+   // play is the user's way to leave the studio.
+   if(performance.now()-lastSeek<1500){video.pause();return}
+   abort();
+ });
+ video.addEventListener('seeking',()=>{lastSeek=performance.now()});
+ // The video ran out with a round still open: what was left settles it.
+ video.addEventListener('ended',()=>{
+   if(busy||!on.checked||!round||round.winner!=null)return;
+   closeRound(video.currentTime,true);
+   if(due){const plan=due;due=null;void interlude(plan)}
  });
  on.addEventListener('change',()=>{if(!on.checked)abort()});
+ // ---- a thumbnail for the video site -------------------------------------
+ // 1280x720: a moment of the series (its biggest hit, or the picture now)
+ // behind the two names. The result is shown only when asked for.
+ async function frameFor(g,w,h){
+   const src=video.currentSrc||video.src;
+   if(!Playback.file||!src||!video.videoWidth)return false;
+   const best=clips(matches,1)[0];
+   let from=video;
+   if(best){
+     if(clip.dataset.src!==src){clip.dataset.src=src;clip.src=src}
+     clip.muted=true;
+     await new Promise(resolve=>{
+       const done=()=>{clearTimeout(timer);clip.removeEventListener('seeked',done);resolve()};
+       const timer=setTimeout(done,3000);
+       clip.addEventListener('seeked',done);
+       clip.currentTime=Math.max(0,best.h.at-.6);
+     });
+     if(clip.readyState>=2)from=clip;
+   }
+   const scale=Math.max(w/from.videoWidth,h/from.videoHeight),dw=from.videoWidth*scale,dh=from.videoHeight*scale;
+   g.drawImage(from,(w-dw)/2,(h-dh)/2,dw,dh);
+   return true;
+ }
+ async function thumbnail(){
+   const w=1280,h=720,canvas=document.createElement('canvas');
+   canvas.width=w;canvas.height=h;
+   const g=canvas.getContext('2d'),font='"Yu Gothic UI","Meiryo",sans-serif';
+   g.fillStyle='#0b1230';g.fillRect(0,0,w,h);
+   const pictured=await frameFor(g,w,h).catch(()=>false);
+   // Red from the left, blue from the right, dark where the words go.
+   let shade=g.createLinearGradient(0,0,w,0);
+   shade.addColorStop(0,'rgba(224,31,60,.55)');shade.addColorStop(.38,'rgba(224,31,60,0)');shade.addColorStop(.62,'rgba(47,107,255,0)');shade.addColorStop(1,'rgba(47,107,255,.55)');
+   g.fillStyle=shade;g.fillRect(0,0,w,h);
+   shade=g.createLinearGradient(0,0,0,h);
+   shade.addColorStop(0,'rgba(3,6,20,.72)');shade.addColorStop(.3,'rgba(3,6,20,'+(pictured?.12:.3)+')');shade.addColorStop(.55,'rgba(3,6,20,.35)');shade.addColorStop(1,'rgba(3,6,20,.94)');
+   g.fillStyle=shade;g.fillRect(0,0,w,h);
+   g.lineJoin='round';g.textBaseline='alphabetic';
+   const fit=(text,size,max,weight=900)=>{
+     do g.font=weight+' '+size+'px '+font;while(g.measureText(text).width>max&&(size-=4)>24);
+     return size;
+   };
+   const write=(text,x,y,color,stroke=14)=>{
+     g.strokeStyle='#04071a';g.lineWidth=stroke;g.strokeText(text,x,y);
+     g.fillStyle=color;g.fillText(text,x,y);
+   };
+   // The badge.
+   g.fillStyle='#ffd23c';g.beginPath();g.moveTo(0,28);g.lineTo(430,28);g.lineTo(398,104);g.lineTo(0,104);g.closePath();g.fill();
+   g.font='italic 900 56px '+font;g.textAlign='left';g.fillStyle='#0a1030';g.fillText('VOOT LIVE',34,86);
+   g.font='900 44px '+font;write(L('自動実況つき','AUTO COMMENTARY'),452,84,'#fff',10);
+   // The two names, one line each side of VS.
+   const [A,B]=names,size=Math.min(fit(A,190,540),fit(B,190,540));
+   g.font='900 '+size+'px '+font;
+   g.textAlign='right';write(A,w/2-70,520,'#ff8f9b',20);
+   g.textAlign='left';write(B,w/2+70,520,'#8fb8ff',20);
+   g.textAlign='center';g.font='italic 900 96px '+font;write('VS',w/2,512,'#ffd23c',16);
+   const result=el('thumbResult').checked&&matches.length;
+   const line=result?score[0]+' - '+score[1]+(over?L('　決着！',' FINAL'):L('　第'+matches.length+'試合まで','  after '+matches.length)):L(goal()+'本先取',' FIRST TO '+goal());
+   fit(line,150,w-120);write(line,w/2,672,'#fff',18);
+   const machines=(match||matches[0])?.machines?.filter(Boolean).map(name=>english?EnglishCast.pilot(name):name);
+   if(machines?.length===2&&machines[0]!==machines[1]){
+     const y=520-Math.round(size*.98)-8;
+     g.font='900 40px '+font;
+     g.textAlign='right';write(machines[0],w/2-70,y,'#ffd9dd',10);
+     g.textAlign='left';write(machines[1],w/2+70,y,'#d9e6ff',10);
+   }
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));
+   if(!blob)return false;
+   const d=new Date(),pad=n=>String(n).padStart(2,'0');
+   const name='VOOT_LIVE_thumbnail_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+'.jpg';
+   const link=document.createElement('a');
+   link.href=URL.createObjectURL(blob);link.download=name;
+   document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(link.href),60_000);
+   note('サムネイルを保存しました：'+name+'（ダウンロードフォルダー）');
+   return true;
+ }
+ el('seriesThumb').onclick=()=>{
+   if(busy){note('放送席の場面が終わってから作成してください。');return}
+   void thumbnail().then(ok=>{if(!ok)note('サムネイルを作成できませんでした。')},()=>note('サムネイルを作成できませんでした。'));
+ };
  el('seriesReset').onclick=()=>{abort();reset()};
  el('seriesSave').onclick=()=>{if(!save())note('まだ記録する試合がありません。')};
- return {update,aiReply,save,reset,record,get busy(){return busy},get score(){return score.slice()},get matches(){return matches}};
+ return {update,aiReply,save,reset,record,thumbnail,get busy(){return busy},get score(){return score.slice()},get matches(){return matches}};
 })();
