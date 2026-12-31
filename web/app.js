@@ -1357,7 +1357,7 @@ const sideName=i=>{
 };
 // Omit the subject only for the announced camera. Keep names for the
 // opponent, the matchup, a new point of view and a confirmed round result.
-const ownView=i=>i===0&&!!camera.told&&camera.told===abbreviated(machine('me'));
+const ownView=i=>i===0&&!playerName(0)&&!!camera.told&&camera.told===abbreviated(machine('me'));
 const subjectOf=(i,particle='、')=>ownView(i)?'':sideName(i)+particle;
 const stamp=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0');
 let scriptLines=new ScriptLines(),lastChange=-Infinity;
@@ -1548,7 +1548,7 @@ function afterExchange(rx){
  return makeCall(t,headline,rx.feature?rx.feature.msg[0]+'　'+note:note,'recap');
 }
 function exchangeLine(i,at,previous,loss,weapon,pair,singleDrop=loss){
- const who=sideName(i),other=sideName(1-i),self=i===1&&camera.told;
+ const who=sideName(i),other=sideName(1-i),self=i===1&&camera.told&&!playerName(0);
  // Tiny drops can accumulate to the noise floor. Use their net total for the
  // lead change, but never describe a series of small hits as one big hit.
  const gap=previous[i]-previous[1-i],damage=Math.min(singleDrop,loss),big=damage>=largeDrop;
@@ -1584,7 +1584,7 @@ function exchangeLine(i,at,previous,loss,weapon,pair,singleDrop=loss){
  else if(gap>loss)notes=['まだ'+subjectOf(i,'が')+'リードしています。'+other+'はどう追いつくか。','差は縮まりました。'+subjectOf(i,'は')+'ここで距離を取りたいところです。','まだ逆転には届きません。次の一手はどうでしょうか。'];
  else if(gap>0)notes=[subjectOf(i,'は')+'ここからどう取り返すか。',other+'はここからどうリードを守るか。','今度は'+other+'がリードを守る番です。'];
  else notes=[(i?who+'は':'')+'ダメージを取る手段を考えたいところです。','ここからどうダメージを取るか。','次は何を当てていくか。','どこで一発を狙うかですね。'];
- if(i===1&&camera.told){
+ if(self){
    if(gap>loss)notes=['まだ'+who+'がリード。ここからどうダメージを取るか。','差が縮まりました。次に何を当てるか。','差が詰まってきましたね。次はどこで狙うか。'];
    else if(gap<loss)notes=[who+'はここからどう取り返すか。','ここからどうリードを守るか。','今のリードを生かしたいところです。'];
  }
@@ -3234,9 +3234,15 @@ function overrideLine(){
 function callEarlyWin(en){
  const r=roundInfo,end=r.pendingEnd;
  if(r.earlyWin&&!r.done&&!end){r.earlyWin=null;return}
- if(!playing||r.done||r.earlyWin||r.replay||end?.reason!=='ko')return;
+ if(!playing||r.done||r.earlyWin||r.replay||end?.reason!=='ko'){r.emptyHold=null;return}
  const winner=r.litWinner||end.winner;
  if(winner!=='me'&&winner!=='foe')return;
+ // A gauge blinks after a big hit and reads as empty for a moment. Only a
+ // gauge that stays empty for a full second is a knockout.
+ const loser=Number(winner==='me');
+ if(rawBars?.[loser]>0){r.emptyHold=null;return}
+ r.emptyHold??={at:t};
+ if(t-r.emptyHold.at<1)return;
  r.earlyWin={winner,at:t};
  const side=Number(winner==='foe');
  // Whatever was being said is dropped: the result comes first.
@@ -3247,10 +3253,16 @@ function callEarlyWin(en){
  writeHistory(t,{headline:line,analysis:''},'win');
  if($('voice').checked)SpeechOutput.say(en?line:pronounceLine(line),'',false,3);
 }
+// A replay follows a hit of 20 or more, a lead change of 15 or more, and
+// any lead change in the last 30 counts of the round.
+function replayWorthy(hit){
+ const turned=hit.gap>0&&hit.loss>hit.gap,left=remaining();
+ return hit.damage>=20||turned&&(hit.damage>=15||left!=null&&left<=30);
+}
 // A finishing blow is followed by the result, never by a replay.
 function replayBlocked(){
  const r=roundInfo;
- return !!(r.pendingEnd||r.done||r.replay||r.earlyWin);
+ return !!(r.pendingEnd||r.done||r.replay||r.earlyWin||Series.busy);
 }
 function replayIntro(call,en){
  const [headline,note]=SportsCast.replayLines(call,en,replayTurn++);
@@ -3703,6 +3715,8 @@ function render(){
    r.assessment={score:result.score,start:result.openEffect,diff,live:fresh,timed:Number.isFinite(seconds),seconds,pair:fresh?life.slice():null};
  }
  Playback.track(result,fresh);
+ Series.update(t,life,roundInfo,playing&&!!vid&&!awaitingCard,[0,1].map(i=>(val('language')==='en'?playerEnglish(i):playerName(i))||machine(i?'foe':'me')||playerSlot(i)),val('language')==='en');
+ Flow.update(t,life,roundInfo,playing&&!!vid&&!awaitingCard,[0,1].map(i=>(val('language')==='en'?playerEnglish(i):playerName(i))||machine(i?'foe':'me')||playerSlot(i)),val('language')==='en');
  const {reason}=result,score=awaitingCard?0:result.score,on=$('meter').checked&&!awaitingCard&&!endedVideo;
  const call=endedVideo||LiveSubtitles.active||awaitingCard?null:viewpoint(commentaryFor(result,cue,check));
  const pair=splitCommentary(call);
@@ -3769,7 +3783,7 @@ function render(){
    writeHistory(call.t,$('voice').checked?lines:out,call.kind);
    speak(lines,call);
    if(playing)SportsCast.cue(call,inEnglish);
-   if(playing&&call.kind==='impact'&&call.impact&&!['trade','close'].includes(call.emotion))Playback.requestReplay(call.t,call.impact.damage,()=>replayIntro(call,inEnglish));
+   if(playing&&call.kind==='impact'&&call.impact&&!['trade','close'].includes(call.emotion)&&replayWorthy(call.impact))Playback.requestReplay(call.t,call.impact.damage,()=>replayIntro(call,inEnglish));
  }
  if(check)distanceCast(result);
 }
@@ -4062,10 +4076,20 @@ function observe(pair){
  if(!pair){stable=0;return;}
  if(!last||pair.some((v,i)=>Math.abs(v-last[i])>2)){stable=1;last=pair;changeStarted=t;return}
  if(++stable<2)return;
- const prev=haveBars()&&!roundInfo.changingView?life:null;
+ const viewChanged=roundInfo.changingView;
+ const prev=haveBars()&&!viewChanged?life:null;
  roundInfo.changingView=false;
+ if(viewChanged)roundInfo.lastLife=null;
+ // Health never goes up within a round. When only one gauge reads higher, the
+ // background is showing through it (an orange sky behind the orange gauge):
+ // a full gauge is never believed, and a partial rise only after ten seconds.
+ // The comparison uses the last reading of this round even when it is old:
+ // a long misreading must not pass as a fresh start.
+ const ref=prev||roundInfo.lastLife;
+ const up=ref?pair.map((v,i)=>v>ref[i]+4):[false,false];
+ if(up[0]!==up[1]&&roundInfo.started&&!roundInfo.done&&!roundInfo.replay&&(stable<40||pair.some((v,i)=>up[i]&&v>=97)))return;
  if(prev&&pair.some((v,i)=>v>prev[i]+4)&&stable<5)return;
- life=pair;seen=Date.now();barTime=t;
+ life=roundInfo.lastLife=pair;seen=Date.now();barTime=t;
  let protectedSide;
  if(prev&&!pair.some((v,i)=>v>prev[i]+4))protectedSide=registerImpact(pair,prev);
  else {roundInfo.impactBase=pair;if(prev)clearAction()}
@@ -4174,6 +4198,7 @@ bridge?.addEventListener('message',async e=>{
    if(e.data.rangeSpeakers){SpeechOutput.updateRange(e.data.rangeSpeakers);return}
    if(e.data.rangeVoiceError){SpeechOutput.rangeError();return}
    if(e.data.ttsId!=null){SpeechOutput.ttsReply(e.data);return}
+   if(e.data.aiTalk){Series.aiReply(e.data.aiTalk);return}
    if(e.data.translation){LiveSubtitles.receive(e.data.translation);return}
    if(e.data.commentaryError){SituationLines.fail(e.data.commentaryError);return}
    if(e.data.commentaryTables){commentaryEditor.receive(e.data.commentaryTables);return}

@@ -182,6 +182,7 @@ const SpeechOutput=(()=>{
  }
  // level 2 is a big call: a higher, louder voice.
  function sayCaller(text,level=1){
+   if(hushed)return false;
    if(!text||!enabled()||previewing||!volume.valueAsNumber)return false;
    if(!english&&callerVoice.value){callerUntil=performance.now()+1800;void voxCaller(text,level);return true}
    if(!host||!rangeSpeaker.value)return false;
@@ -190,6 +191,7 @@ const SpeechOutput=(()=>{
    return true;
  }
  function sayRange(text){
+   if(hushed)return false;
    if(!text||!rangeEnabled()||performance.now()<callerUntil)return false;
    rangeActive=true;
    third(text);
@@ -340,14 +342,14 @@ const SpeechOutput=(()=>{
    }
    attempt();
  }
- async function synthesize(text,id,signal){
+ async function synthesize(text,id,signal,speed=1.5){
    if(engine.value==='voicepeak'){
      const result=await peak({action:'speak',speaker:id,text},signal);
      return new Blob([Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0))],{type:'audio/wav'});
    }
    const query=await (await vox('audio_query?'+new URLSearchParams({text,speaker:id}),signal,{method:'POST'})).json();
    signal.throwIfAborted();
-   query.speedScale=1.5;
+   query.speedScale=speed;
    if(el('expressive').checked&&/[！!]/.test(text)&&typeof query.intonationScale==='number')query.intonationScale=1.15;
    if(hype(text)&&typeof query.intonationScale==='number')query.intonationScale=1.5;
    return (await vox('synthesis?speaker='+encodeURIComponent(id),signal,{
@@ -355,6 +357,7 @@ const SpeechOutput=(()=>{
    })).blob();
  }
  function say(headline,analysis='',preview=false,priority=1){
+   if(hushed&&!preview)return;
    // Only an explicit audition can speak with automatic reading switched off.
    if(!volume.valueAsNumber||voice.disabled||(!preview&&!enabled()))return;
    // A round result (priority 3) cuts in at once instead of waiting its turn.
@@ -421,6 +424,54 @@ const SpeechOutput=(()=>{
    }
    deliver(0);
  }
+ // A line of the studio talk: one of three voices (0 play-by-play, 1 analyst,
+ // 2 caller), at a talking pace. Resolves when the line has been said, or at
+ // once when it cannot be. hush(true) keeps the match commentary silent.
+ let hushed=false;
+ function hush(value){hushed=!!value;if(hushed)stop()}
+ function sayAs(role,text){
+   return new Promise(resolve=>{
+     if(!text||!volume.valueAsNumber||voice.disabled||!voice.checked){resolve(false);return}
+     stop();
+     busy=true;
+     const token=++serial;
+     let settled=false;
+     const guard=setInterval(()=>{if(token!==serial)finish(false)},120);
+     function finish(ok){
+       if(settled)return;
+       settled=true;clearInterval(guard);
+       if(token===serial){busy=false;part=0}
+       resolve(ok);
+     }
+     const i=Math.min(role,1),next=()=>finish(true);
+     const local=()=>windows(text,i,token,next);
+     if(engine.value==='windows')return local();
+     void(async()=>{
+       if(!modelReady&&listing&&!lastError)await ready;
+       if(token!==serial)return;
+       const id=role===2&&engine.value==='voicevox'&&callerVoice.value?callerVoice.value:roles[i].value;
+       if(!modelReady||role<2&&roles[i].disabled)return local();
+       const task=new AbortController();active=task;
+       const timer=setTimeout(()=>task.abort(),12000);
+       try{
+         const blob=await synthesize(text,id,task.signal,1.18);
+         if(token!==serial)return;
+         if(!blob.size)throw Error('empty');
+         const gain=volume.valueAsNumber/100;
+         if(Recorder.active){
+           const h=hosted=Recorder.play(await blob.arrayBuffer(),gain);
+           h.done.then(ok=>{if(hosted===h)hosted=null;finish(ok)});
+           return;
+         }
+         const url=URL.createObjectURL(blob),audio=player=new Audio(url);
+         audio.volume=gain;
+         audio.onended=()=>{URL.revokeObjectURL(url);if(player===audio)player=null;finish(true)};
+         audio.onerror=()=>{URL.revokeObjectURL(url);if(player===audio)player=null;finish(false)};
+         await audio.play();
+       }catch{if(token===serial)local()}finally{clearTimeout(timer);if(active===task)active=null}
+     })();
+   });
+ }
  let ready;
  function reset(){
    stop();preferred=[];
@@ -444,5 +495,5 @@ const SpeechOutput=(()=>{
  ready=refresh();
  void listCallerVoices();
  el('reloadSpeakers').addEventListener('click',()=>void listCallerVoices());
- return {say,stop,clearPending,reset,reply,ttsReply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,sayCaller,stopRange};
+ return {say,sayAs,hush,stop,clearPending,reset,reply,ttsReply,setLanguage,updateRange,rangeError,rangeEnabled,sayRange,sayCaller,stopRange};
 })();

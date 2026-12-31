@@ -25,6 +25,8 @@ class Live : Form {
  test=testing;Text="VOOT LIVE   /   オラタン実況";Width=1340;Height=900;MinimumSize=new Size(940,670);Controls.Add(view);
  Shown+=Start;FormClosed+=(_,_)=>{timer.Stop();rangeSpeaker.Stop();translation.Stop();voicePeak.Cancel();server.Stop();};
  }
+ static readonly string RecordingFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+ readonly SemaphoreSlim recordingLock=new(1,1);
  async Task Serve(TcpClient client){
  using(client)try{
  using var stream=client.GetStream();
@@ -42,8 +44,9 @@ class Live : Form {
  }
  using var reader=new StringReader(Encoding.ASCII.GetString(headers,0,count));
  var request=reader.ReadLine();
- if(request==null||!request.StartsWith("GET /",StringComparison.Ordinal))return;
- string? line;bool local=false;
+ bool post=request?.StartsWith("POST /rec?",StringComparison.Ordinal)==true;
+ if(request==null||!post&&!request.StartsWith("GET /",StringComparison.Ordinal))return;
+ string? line;bool local=false,own=false,same=false;long length=-1;
  while(!string.IsNullOrEmpty(line=reader.ReadLine())){
    int k=line.IndexOf(':');if(k<=0)return;
    string name=line[..k].Trim().ToLowerInvariant(),value=line[(k+1)..].Trim();
@@ -51,16 +54,44 @@ class Live : Form {
      if(local||value!="127.0.0.1:18746")return;
      local=true;
    }
-   if(name=="origin"&&value!=Origin)return;
-   if(name=="sec-fetch-site"&&value is not ("same-origin" or "none"))return;
+   if(name=="origin"){if(value!=Origin)return;own=true;}
+   if(name=="sec-fetch-site"){if(value is not ("same-origin" or "none"))return;same=value=="same-origin";}
+   if(name=="content-length"&&!long.TryParse(value,out length))return;
  }
  if(!local)return;
+ if(post){
+   // A recording arrives in pieces from the page itself and is appended to
+   // one file in the Downloads folder. The page cannot choose the folder.
+   var name=request.Split(' ')[1]["/rec?name=".Length..];
+   bool ok=own&&same&&length>0&&length<=64L*1024*1024&&System.Text.RegularExpressions.Regex.IsMatch(name,@"^VOOT_LIVE_\d{8}_\d{6}\.(mp4|webm)\z");
+   if(ok)try{
+     timeout.CancelAfter(60000);
+     int start=headers.AsSpan(0,count).IndexOf("\r\n\r\n"u8)+4;
+     var body=new byte[length];
+     int have=count-start;
+     if(have>length)return;
+     headers.AsSpan(start,have).CopyTo(body);
+     while(have<length){
+       int read=await stream.ReadAsync(body.AsMemory(have),ct);
+       if(read==0)return;
+       have+=read;
+     }
+     Directory.CreateDirectory(RecordingFolder);
+     await recordingLock.WaitAsync(ct);
+     try{
+       await using var target=new FileStream(Path.Combine(RecordingFolder,name),FileMode.Append,FileAccess.Write,FileShare.Read);
+       await target.WriteAsync(body,ct);
+     }finally{recordingLock.Release();}
+   }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){ok=false;}
+   await stream.WriteAsync(Encoding.ASCII.GetBytes(ok?"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n":"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),ct);
+   return;
+ }
  var file=request.Split(' ')[1].Split('?')[0].TrimStart('/');
  if(file=="")file="index.html";
  file=file.Replace("%23","#");
  var map=System.Text.RegularExpressions.Regex.IsMatch(file,@"^maps/[A-Z0-9_()#]+\.jpg\z")&&File.Exists(Path.Combine(root,file));
  var facts=System.Text.RegularExpressions.Regex.IsMatch(file,@"^match-data/[A-Za-z0-9_-]{11}\.json\z");
- if(!map&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "obs-setup.js" or "playback.js" or "english.js" or "speech.js" or "sports.js" or "record.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
+ if(!map&&!facts&&file is not ("index.html" or "app.js" or "commentary-editor.js" or "checks.js" or "obs.js" or "obs-setup.js" or "playback.js" or "english.js" or "speech.js" or "sports.js" or "series.js" or "record.js" or "demo.js" or "clock.js" or "stages.js" or "floor.js" or "card-names.js" or "battle.js" or "vision.js" or "links.js" or "style.css" or "obs.html" or "stage-table" or "state")){await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),ct);return;}
  var path=Path.Combine(facts?AppContext.BaseDirectory:root,file);
  var bytes=file=="stage-table"?StageMatrix.Read():file=="state"?Encoding.UTF8.GetBytes(state):facts&&!File.Exists(path)?"[]"u8.ToArray():await File.ReadAllBytesAsync(path,ct);
  string type=Path.GetExtension(file) switch{".js"=>"text/javascript",".css"=>"text/css",".html"=>"text/html",".jpg"=>"image/jpeg",_=>"application/json"};
@@ -188,6 +219,13 @@ class Live : Form {
    if(tts.ValueKind!=JsonValueKind.Object||!tts.TryGetProperty("id",out var ttsKey)||!ttsKey.TryGetInt32(out int ttsId))return;
    var audio=test?null:rangeSpeaker.Render(tts);
    core.PostWebMessageAsJson(JsonSerializer.Serialize(new{ttsId,audio=audio==null?null:Convert.ToBase64String(audio)}));
+   return;
+ }
+ // The studio talk, written by the user's own AI command-line tool.
+ if(doc.RootElement.TryGetProperty("aiTalk",out var aiTalk)){
+   if(test)return;
+   var answer=await AiCli.Ask(aiTalk.Clone());
+   if(!IsDisposed&&!view.IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(answer);
    return;
  }
  if(doc.RootElement.TryGetProperty("saveMatrix",out var matrix)){

@@ -79,12 +79,9 @@ const Playback=(()=>{
  // a few seconds and runs in slow motion up to the point where it left off,
  // then normal play continues from there. The match clock (t) is frozen for
  // that time, so the reading and the score never see the jump.
- const replayOn=el('replayCast'),replayFloor=el('replayFloor'),replayBadge=el('replayBadge'),replaySplash=el('replaySplash');
+ const replayOn=el('replayCast'),replayBadge=el('replayBadge'),replaySplash=el('replaySplash');
  replayOn.checked=localStorage.getItem('replay-on')!=='false';
- if(['10','15','20','30'].includes(localStorage.getItem('replay-floor')))replayFloor.value=localStorage.getItem('replay-floor');
- replayFloor.disabled=!replayOn.checked;
- replayOn.addEventListener('change',()=>{localStorage.setItem('replay-on',String(replayOn.checked));replayFloor.disabled=!replayOn.checked});
- replayFloor.addEventListener('change',()=>localStorage.setItem('replay-floor',replayFloor.value));
+ replayOn.addEventListener('change',()=>{localStorage.setItem('replay-on',String(replayOn.checked))});
  const replayLead=2.5,replayBeat=1500,replayRate=.65;
  // A broadcast-style wipe hides each cut: the picture changes while the
  // panel covers the screen. [length of the animation, moment of the cut] in ms.
@@ -131,7 +128,7 @@ const Playback=(()=>{
  }
  // damage: the size of the hit, at: the media time when it was confirmed.
  function requestReplay(at,damage,onStart){
-   if(sourceKind!=='file'||!replayOn.checked||replay||replayWait||!(damage>=Number(replayFloor.value)))return;
+   if(sourceKind!=='file'||!replayOn.checked||replay||replayWait)return;
    const now=performance.now();
    if(now<replayCooldown||now-(replayedAt.get(at)??-Infinity)<15000)return;
    if(replayedAt.size>40)replayedAt.clear();

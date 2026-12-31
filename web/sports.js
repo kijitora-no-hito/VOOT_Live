@@ -226,3 +226,68 @@ const SportsCast=(()=>{
  }
  return {lines,cue,callWin,decided,replayLines,words,get on(){return style.value==='sports'}};
 })();
+
+// The flow of a round: a graph of the health difference over time, and how
+// long the current leader has stayed in front (shown in steps of 10 seconds).
+const Flow=(()=>{
+ const el=id=>document.getElementById(id);
+ const on=el('flowCast'),panel=el('flowPanel'),canvas=el('flowChart'),clock=el('leadClock');
+ on.checked=localStorage.getItem('cast-flow')!=='false';
+ on.addEventListener('change',()=>localStorage.setItem('cast-flow',String(on.checked)));
+ const edge=3,span=67;
+ let key='',points=[],leader=-1,since=0,drawn='';
+ function draw(now,names){
+   const w=canvas.clientWidth,h=canvas.clientHeight;
+   if(!w||!h)return;
+   const ratio=window.devicePixelRatio||1;
+   if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)}
+   const g=canvas.getContext('2d');
+   g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);
+   const pad=h*.09,mid=h/2,top=Math.max(30,...points.map(p=>Math.abs(p.d))),end=Math.max(span,now);
+   const x=t=>pad+(w-pad*2)*t/end,y=d=>mid-(mid-pad)*d/top;
+   // The area above the middle line is our side's lead, below it the opponent's.
+   for(const side of [0,1]){
+     g.beginPath();g.moveTo(x(0),mid);
+     let last=0;
+     for(const p of points){const d=side?Math.min(0,p.d):Math.max(0,p.d);g.lineTo(x(p.t),y(last));g.lineTo(x(p.t),y(d));last=d}
+     g.lineTo(x(now),y(last));g.lineTo(x(now),mid);g.closePath();
+     g.fillStyle=side?'rgba(79,141,255,.75)':'rgba(255,90,106,.75)';g.fill();
+   }
+   g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=Math.max(1,h*.018);g.beginPath();g.moveTo(x(0),mid);
+   let last=0;
+   for(const p of points){g.lineTo(x(p.t),y(last));g.lineTo(x(p.t),y(p.d));last=p.d}
+   g.lineTo(x(now),y(last));g.stroke();
+   g.strokeStyle='rgba(255,255,255,.45)';g.lineWidth=1;g.setLineDash([4,4]);g.beginPath();g.moveTo(pad,mid);g.lineTo(w-pad,mid);g.stroke();g.setLineDash([]);
+   // A big hit is marked where it landed.
+   for(const p of points)if(p.hit>=20){g.beginPath();g.arc(x(p.t),y(p.d),h*.045,0,Math.PI*2);g.fillStyle='#ffd23c';g.fill();g.strokeStyle='#201400';g.stroke()}
+   g.font='900 '+Math.round(h*.15)+'px sans-serif';g.textBaseline='top';g.lineWidth=Math.max(2,h*.03);g.strokeStyle='rgba(0,0,0,.8)';
+   const label=(text,ty,color)=>{g.strokeText(text,pad,ty);g.fillStyle=color;g.fillText(text,pad,ty)};
+   label(names[0],pad*.6,'#ff9aa4');
+   g.textBaseline='bottom';label(names[1],h-pad*.6,'#9dc0ff');
+ }
+ // pair: the two health values, or null while they cannot be read.
+ function update(now,pair,round,active,names,en){
+   const show=on.checked&&active&&!!round.started&&!round.awaitingStart&&round.start!=null;
+   if(!show){if(!panel.hidden)panel.hidden=true;return}
+   const id=round.number+'/'+round.start;
+   if(id!==key){key=id;points=[];leader=-1;since=0;drawn=''}
+   const at=Math.max(0,now-round.start);
+   if(pair&&!round.done){
+     const d=pair[0]-pair[1],prev=points.at(-1);
+     if(!prev||prev.d!==d){
+       // Only a real drop counts as a hit, never a blink of the gauge.
+       const hit=prev?Math.max(prev.pair[0]-pair[0],prev.pair[1]-pair[1]):0;
+       points.push({t:at,d,pair:pair.slice(),hit});
+     }
+     const side=d>=edge?0:d<=-edge?1:-1;
+     if(side!==leader){leader=side;since=at}
+   }
+   if(panel.hidden)panel.hidden=false;
+   const held=leader<0||round.done?0:Math.floor((at-since)/10)*10;
+   const text=held?(en?names[leader]+' in front for '+held+'s':names[leader]+'　リード継続 '+held+'秒'):'';
+   if(clock.textContent!==text){clock.textContent=text;clock.className=leader===0?'me':leader===1?'foe':''}
+   const sign=points.length+'/'+Math.floor(at*2)+'/'+canvas.clientWidth;
+   if(sign!==drawn){drawn=sign;draw(at,names)}
+ }
+ return {update};
+})();

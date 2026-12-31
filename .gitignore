@@ -37,6 +37,8 @@
 !/web/speech.js
 !/web/sports.js
 !/web/record.js
+!/web/series.js
+!/AiCli.cs
 !/web/stages.js
 !/web/style.css
 !/web/vision.js
