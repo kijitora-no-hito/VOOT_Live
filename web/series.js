@@ -32,7 +32,28 @@ const Series=(()=>{
    matches=[];score=[0,0];match=round=null;key='';lastStart=-Infinity;due=null;over=false;talked=0;opened=false;
    show();
  }
+ // The running score in a corner of the picture, while matches are shown.
+ const badge=el('seriesBadge'),badgeOn=el('seriesBadgeOn'),badgePos=el('seriesBadgePos');
+ try{badgePos.value=localStorage.getItem('series-badge')||'tr';badgeOn.checked=localStorage.getItem('series-badge-on')!=='false'}catch{}
+ if(badgePos.selectedIndex<0)badgePos.value='tr';
+ badgePos.addEventListener('change',()=>{try{localStorage.setItem('series-badge',badgePos.value)}catch{}show()});
+ badgeOn.addEventListener('change',()=>{try{localStorage.setItem('series-badge-on',String(badgeOn.checked))}catch{}show()});
+ on.addEventListener('change',()=>show());
+ let badgeKey='';
+ function showBadge(){
+   const visible=on.checked&&badgeOn.checked&&!!source;
+   const key=visible?[badgePos.value,names[0],names[1],score[0],score[1],goal(),english,over].join('\u0001'):'';
+   if(key===badgeKey)return;
+   badgeKey=key;badge.hidden=!visible;
+   if(!visible)return;
+   badge.className=badgePos.value;
+   badge.querySelector('small').textContent=L(goal()+'本先取','FIRST TO '+goal())+(over?L('　決着','  FINAL'):'');
+   badge.querySelector('.me').textContent=names[0]||'1P';
+   badge.querySelector('.foe').textContent=names[1]||'2P';
+   badge.querySelector('i').textContent=score[0]+' - '+score[1];
+ }
  function show(){
+   showBadge();
    const text=matches.length||match?L('シリーズ ','Series ')+score[0]+' - '+score[1]+L('（'+goal()+'本先取）',' (first to '+goal()+')')+(over?L('　終了',' final'):''):'';
    if(status.textContent!==text)status.textContent=text;
  }

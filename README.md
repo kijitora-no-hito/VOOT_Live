@@ -27,6 +27,7 @@
 | シリーズの統計 | 試合ごとのリード時間、大ダメージ・小さなダメージの回数などを JSON と Markdown で保存する |
 | サムネイル | 動画サイト用の画像（1280×720）を作る |
 | 放送席の三人 | 立ち絵（ドラッグ＆ドロップで登録）と名前を設定する |
+| 勝敗の表示 | シリーズのここまでの勝敗を映像の隅に表示する（オン／オフ、位置を選べる） |
 | チュートリアル | 動画ファイルから録画までを順番に案内する。番組を録画できる状態になると録画ボタンが点滅する |
 
 ### 生成AIが要る機能、要らない機能
@@ -49,7 +50,7 @@
 
 | | このフォークの版（sports-cast） | 本家の版（TypeNora） |
 | --- | --- | --- |
-| ダウンロード | **[ZIP 版 v1.1.2-sports.4](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.4/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
+| ダウンロード | **[ZIP 版 v1.1.2-sports.5](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.5/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
 | 配布元 | [kijitora-no-hito/VOOT_Live のリリース](https://github.com/kijitora-no-hito/VOOT_Live/releases) | [TypeNora/VOOT_Live のリリース](https://github.com/TypeNora/VOOT_Live/releases) |
 | 内容 | 本家 v1.1.2 に、[このフォークで足した機能](#元のアプリから足したもの)を加えたもの | 本家の機能 |
 | インストーラー（MSI） | なし（ZIP 版のみ） | あり |
