@@ -123,7 +123,13 @@ class Live : Form {
  async void Start(object? sender,EventArgs e){
  try{
  server.Start();_=Listen();
- var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TypeNora","VootLive"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --auto-accept-this-tab-capture --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"));
+ var dataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TypeNora","VootLive");
+ // Some graphics drivers write broken recordings. With this file present the
+ // recording is compressed on the CPU instead. The page sets it; it takes
+ // effect at the next start.
+ var softEncodeFlag=Path.Combine(dataFolder,"software-encode.flag");
+ bool softEncode=File.Exists(softEncodeFlag);
+ var env=await CoreWebView2Environment.CreateAsync(null,dataFolder,new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --auto-accept-this-tab-capture --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"+(softEncode?" --disable-accelerated-video-encode":"")));
  await view.EnsureCoreWebView2Async(env);
  var core=view.CoreWebView2; if(test)core.IsMuted=true;
  core.Settings.AreHostObjectsAllowed=false;
@@ -291,6 +297,14 @@ class Live : Form {
  var reply=await Catalog.Get(listing.GetString()??"",requestId);
  if(!IsDisposed&&!view.IsDisposed)core.PostWebMessageAsJson(reply);
  return;
+ }
+ if(doc.RootElement.TryGetProperty("softEncode",out var soft)){
+   try{
+     if(soft.ValueKind==JsonValueKind.True){Directory.CreateDirectory(dataFolder);File.WriteAllText(softEncodeFlag,"1");}
+     else if(soft.ValueKind==JsonValueKind.False)File.Delete(softEncodeFlag);
+   }catch(IOException){}catch(UnauthorizedAccessException){}
+   if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{softEncode=new{active=softEncode,next=File.Exists(softEncodeFlag)}}));
+   return;
  }
  if(doc.RootElement.TryGetProperty("capture",out var enabled)){
    if(enabled.ValueKind is JsonValueKind.True or JsonValueKind.False)active=enabled.GetBoolean();
