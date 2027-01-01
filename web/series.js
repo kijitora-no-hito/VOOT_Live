@@ -759,5 +759,16 @@ const Series=(()=>{
  };
  el('seriesReset').onclick=()=>{abort();reset()};
  el('seriesSave').onclick=()=>{if(!save())note('まだ記録する試合がありません。')};
+ // The record button blinks while a programme can be started: the series is
+ // on, a video file is open, nothing is being recorded and no match is
+ // decided yet, so the recording would begin with the opening.
+ const recButton=el('recordVideo');
+ function cue(){
+   const ready=on.checked&&!!Playback.file&&!Recorder.active&&!recButton.disabled&&!matches.some(m=>m.winner!=null);
+   if(ready===recButton.classList.contains('cue'))return;
+   recButton.classList.toggle('cue',ready);
+   if(!Recorder.active)recButton.textContent=ready?'● 番組を録画':'● 録画';
+ }
+ setInterval(cue,400);on.addEventListener('change',cue);
  return {update,aiReply,save,reset,record,thumbnail,setPortrait,clearPortrait,portraits,get busy(){return busy},get score(){return score.slice()},get matches(){return matches}};
 })();

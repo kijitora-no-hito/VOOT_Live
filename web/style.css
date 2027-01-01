@@ -929,3 +929,23 @@ body.window-eval-paused :is(#panel,.captionBounds,.gains,.floatMeter,.sideMeter)
 .castSeat input{width:96px;box-sizing:border-box;font-size:12px;text-align:center}
 #castDrops>span:first-child{flex-basis:100%;font-weight:700}
 #castNote{flex-basis:100%}
+#recordVideo.cue{animation:recCue 1s ease-in-out infinite;border-color:#ff5a4d;color:#fff}
+@keyframes recCue{0%,100%{background:#7a1710;box-shadow:0 0 0 0 rgba(255,90,77,0)}50%{background:#e0392c;box-shadow:0 0 .9em .15em rgba(255,90,77,.75)}}
+@media (prefers-reduced-motion:reduce){#recordVideo.cue{animation:none;background:#e0392c}}
+#tutorial{position:fixed;right:16px;bottom:16px;z-index:60;box-sizing:border-box;width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:14px 16px;border:1px solid #ffd84d;border-radius:12px;background:#0f1a2b;color:#eaf2fb;box-shadow:0 10px 34px rgba(0,0,0,.6);font-size:.9rem;line-height:1.65}
+#tutorial.left{right:auto;left:16px}
+#tutorial.filming,body.program #tutorial{display:none}
+#tutorial header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#tutorial header small{color:#ffd84d;letter-spacing:.06em}
+#tutorial h2{margin:6px 0 4px;font-size:1.12rem;outline:none}
+#tutorial p{margin:6px 0}
+#tutDone{color:#7ee2a8;font-weight:700;min-height:0}
+#tutDone:empty{display:none}
+#tutActs{display:grid;gap:8px;margin:10px 0 4px}
+#tutActs button{white-space:normal;height:auto;min-height:36px;padding:7px 10px;text-align:left;line-height:1.4}
+#tutActs button.main{border-color:#ffd84d;background:#3a3210;color:#fff;font-weight:700}
+#tutorial footer{display:flex;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #2b3d55}
+#tutNext{border-color:#58e0c3}
+.tutHot{outline:3px solid #ffd84d!important;outline-offset:3px;border-radius:6px;animation:tutHot 1s ease-in-out infinite}
+@keyframes tutHot{0%,100%{outline-color:#ffd84d;box-shadow:0 0 0 0 rgba(255,216,77,0)}50%{outline-color:#fff3b0;box-shadow:0 0 1em .2em rgba(255,216,77,.6)}}
+@media (prefers-reduced-motion:reduce){.tutHot{animation:none}}

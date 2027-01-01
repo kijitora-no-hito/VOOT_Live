@@ -27,6 +27,7 @@
 | シリーズの統計 | 試合ごとのリード時間、大ダメージ・小さなダメージの回数などを JSON と Markdown で保存する |
 | サムネイル | 動画サイト用の画像（1280×720）を作る |
 | 放送席の三人 | 立ち絵（ドラッグ＆ドロップで登録）と名前を設定する |
+| チュートリアル | 動画ファイルから録画までを順番に案内する。番組を録画できる状態になると録画ボタンが点滅する |
 
 ### 生成AIが要る機能、要らない機能
 
@@ -37,7 +38,7 @@
 | 実況・解説・コーラー（日本語、英語） | 不要 | なし |
 | 読み上げ（Windows の音声） | 不要 | Windows に入っている音声。英語は英語の音声 |
 | 読み上げ（VOICEVOX の声） | 不要 | この PC で動かす [VOICEVOX](https://voicevox.hiroshiba.jp/)。音声合成ソフトで、外部のAIサービスには接続しません |
-| リプレイ、グラフ、録画、シリーズ番組、統計、サムネイル、立ち絵 | 不要 | シリーズ番組の放送席と合間の読み飛ばしは動画ファイルの再生中だけ |
+| リプレイ、グラフ、録画、シリーズ番組、統計、サムネイル、立ち絵、チュートリアル | 不要 | シリーズ番組の放送席と合間の読み飛ばしは動画ファイルの再生中だけ |
 | 放送席の台本の言い換え（「台本」で Claude か Codex を選んだとき） | 必要（任意） | この PC に入っている `claude` コマンドか `codex` コマンドと、そのサインイン。選手名と集計した数字がその AI のサービスに送られます。アプリに API キーは入れません |
 
 「台本：定型文」（初期設定）のままなら、生成AIへの接続は一切ありません。
@@ -48,7 +49,7 @@
 
 | | このフォークの版（sports-cast） | 本家の版（TypeNora） |
 | --- | --- | --- |
-| ダウンロード | **[ZIP 版 v1.1.2-sports.1](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.1/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
+| ダウンロード | **[ZIP 版 v1.1.2-sports.2](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.2/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
 | 配布元 | [kijitora-no-hito/VOOT_Live のリリース](https://github.com/kijitora-no-hito/VOOT_Live/releases) | [TypeNora/VOOT_Live のリリース](https://github.com/TypeNora/VOOT_Live/releases) |
 | 内容 | 本家 v1.1.2 に、[このフォークで足した機能](#元のアプリから足したもの)を加えたもの | 本家の機能 |
 | インストーラー（MSI） | なし（ZIP 版のみ） | あり |

@@ -26,6 +26,7 @@ web/sports.js
 web/record.js
 web/series.js
 web/stages.js
+web/tutorial.js
 web/style.css
 web/vision.js
 攻撃.csv

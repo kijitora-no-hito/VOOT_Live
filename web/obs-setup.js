@@ -7,8 +7,9 @@
  const hiddenOnLaunch=()=>{try{return localStorage.getItem(seenKey)==='1'}catch{return false}};
  const pages=[...guide.querySelectorAll('[data-guide]')];
  const data={
-   home:['どのライブを実況しますか？',''],
+   home:['何を実況しますか？',''],
    youtube:['YouTube LiveのURLを開く','YouTube Live　2 / 2'],
+   file:['動画ファイルを開く','動画ファイル　2 / 2'],
    source:['OBSからゲーム映像だけ渡す','OBS配信　2 / 4'],
    connect:['仮想カメラの映像を受け取る','OBS配信　3 / 4'],
    overlay:['OBSにゲージを重ねる','OBS配信　4 / 4'],
@@ -34,6 +35,9 @@
  by('guideBack').onclick=()=>setStep(step==='overlay'?'connect':step==='connect'?'source':'home');
  by('guideStartObs').onclick=()=>{close();by(configured?'obsGo':'obsCameraSource').click()};
  by('guideGoUrl').onclick=()=>{close();by('url').focus()};
+ by('guideFile').onclick=()=>setStep('file');
+ by('guideTutorial').onclick=()=>{close();Tutorial.open()};
+ by('guideGoFile').onclick=()=>{close();if(!Playback.file)by('fileSource').click()};
  by('obsSetupConnect').onclick=()=>{
    status.textContent='OBSとの接続を確認します…';status.classList.remove('error');
    host.postMessage({obsLink:'configure'});
