@@ -49,7 +49,7 @@
 
 | | このフォークの版（sports-cast） | 本家の版（TypeNora） |
 | --- | --- | --- |
-| ダウンロード | **[ZIP 版 v1.1.2-sports.2](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.2/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
+| ダウンロード | **[ZIP 版 v1.1.2-sports.3](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.3/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
 | 配布元 | [kijitora-no-hito/VOOT_Live のリリース](https://github.com/kijitora-no-hito/VOOT_Live/releases) | [TypeNora/VOOT_Live のリリース](https://github.com/TypeNora/VOOT_Live/releases) |
 | 内容 | 本家 v1.1.2 に、[このフォークで足した機能](#元のアプリから足したもの)を加えたもの | 本家の機能 |
 | インストーラー（MSI） | なし（ZIP 版のみ） | あり |
