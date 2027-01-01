@@ -41,7 +41,7 @@ const Recorder=(()=>{
      const g=e.data?.gpuChoice;if(!g)return;
      for(const o of [...gpuPick.options].slice(1))o.remove();
      for(const name of g.list||[])gpuPick.add(new Option(name,name));
-     gpuPick.value=g.next;gpuPending=g.next!==g.active;gpuLine();
+     gpuPick.value=g.next;gpuPending=g.next!==g.active&&!(g.active==='auto'&&g.next===gpu);gpuLine();
    });
    gpuPick.onchange=()=>host.postMessage({gpuChoice:gpuPick.value});
    host.postMessage({gpuChoice:null});
@@ -50,7 +50,7 @@ const Recorder=(()=>{
  let ctx=null,sink=null,recorder=null,capture=null,chunks=[],active=false,startedAt=0,timer=0,last=null;
  // A long recording is written to disk piece by piece through the app, so
  // that it never has to fit in memory. file: its name, sent: bytes written.
- let problem='',detail='',feed=null,drawn=0,pen=null,paint=null,size=[1920,1080],fps=60,retries=0,lastFrame=0,guard=0,reviving=false;
+ let problem='',detail='',feed=null,drawn=0,pen=null,paint=null,size=[1920,1080],fps=60,retries=0,lastFrame=0,guard=0,reviving=false,sentAt=0,beat=0,kept=0,plainFeed=false,mixed=null,fellBack='';
  let session=0,file='',sent=0,writing=Promise.resolve(),direct=false,held=false,finished=null;
  const supported=!!navigator.mediaDevices?.getDisplayMedia&&typeof window.MediaRecorder==='function'&&typeof window.MediaStreamTrackProcessor==='function';
  // The element source is permanent, so the video keeps playing through this
@@ -97,51 +97,117 @@ const Recorder=(()=>{
  // A large capture size makes the browser draw the page finer while it is
  // captured, so a small window still gives a sharp 1080p picture. The light
  // formats leave the page as it is, which costs less.
- async function attach(){
+ // The frame is the whole page. The picture area is cut out here: the
+ // browser's own cropping delivers nothing at some display scalings.
+ let box=null,boxAt=0;
+ function paintFrom(image,fw,fh,now){
+   const [W,H]=size;
+   if(!box||now-boxAt>100){box=screen.getBoundingClientRect();boxAt=now}
+   const kx=fw/innerWidth,ky=fh/innerHeight;
+   const sx=Math.max(0,box.left*kx),sy=Math.max(0,box.top*ky);
+   const w=Math.min(fw-sx,box.width*kx),h=Math.min(fh-sy,box.height*ky);
+   if(w<2||h<2)return;
+   const k=Math.min(W/w,H/h),dw=Math.round(w*k),dh=Math.round(h*k);
+   if(dw<W||dh<H)pen.fillRect(0,0,W,H);
+   pen.drawImage(image,sx,sy,w,h,(W-dw)>>1,(H-dh)>>1,dw,dh);
+   paint.requestFrame();drawn++;sentAt=now;
+ }
+ // plain: reads the capture through a video element on a timer, for PCs
+ // where reading the frames directly stays silent.
+ async function attach(plain=false){
    const stream=await navigator.mediaDevices.getDisplayMedia({video:size[0]>1280?{frameRate:{ideal:fps,max:fps},width:{ideal:3840},height:{ideal:2160}}:{frameRate:{ideal:fps,max:fps}},audio:false,preferCurrentTab:true,selfBrowserSurface:'include'});
    const track=stream.getVideoTracks()[0];
-   let reader;
-   try{reader=new MediaStreamTrackProcessor({track,maxBufferSize:2}).readable.getReader()}
-   catch(error){stream.getTracks().forEach(t=>t.stop());throw error}
-   release();
-   capture=stream;feed=reader;lastFrame=performance.now();
-   track.addEventListener('ended',()=>{if(capture===stream)stop()},{once:true});
-   void (async()=>{
-     const [W,H]=size;
-     let box=null,boxAt=0;
-     try{
-       for(;;){
-         const {value:frame,done}=await reader.read();
-         if(done)break;
-         const fw=frame.displayWidth,fh=frame.displayHeight,now=performance.now();
-         if(fw&&fh&&feed===reader){
-           // The frame is the whole page. The picture area is cut out here:
-           // the browser's own cropping delivers nothing at some display
-           // scalings.
-           if(!box||now-boxAt>100){box=screen.getBoundingClientRect();boxAt=now}
-           const kx=fw/innerWidth,ky=fh/innerHeight;
-           const sx=Math.max(0,box.left*kx),sy=Math.max(0,box.top*ky);
-           const w=Math.min(fw-sx,box.width*kx),h=Math.min(fh-sy,box.height*ky);
-           if(w>=2&&h>=2){
-             const k=Math.min(W/w,H/h),dw=Math.round(w*k),dh=Math.round(h*k);
-             if(dw<W||dh<H)pen.fillRect(0,0,W,H);
-             pen.drawImage(frame,sx,sy,w,h,(W-dw)>>1,(H-dh)>>1,dw,dh);
-             paint.requestFrame();drawn++;
+   let handle;
+   try{
+     if(plain){
+       const view=document.createElement('video');
+       view.muted=true;view.playsInline=true;view.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+       document.body.append(view);view.srcObject=new MediaStream([track]);view.play().catch(()=>{});
+       let seen=-1;
+       const tick=setInterval(()=>{
+         if(feed!==handle)return;
+         if(view.paused)view.play().catch(()=>{});
+         if(view.readyState<2||!view.videoWidth)return;
+         const now=performance.now();
+         if(view.currentTime!==seen){seen=view.currentTime;lastFrame=now}
+         paintFrom(view,view.videoWidth,view.videoHeight,now);
+       },Math.round(1000/fps));
+       handle={cancel(){clearInterval(tick);view.srcObject=null;view.remove();return Promise.resolve()}};
+     }else{
+       const reader=new MediaStreamTrackProcessor({track,maxBufferSize:2}).readable.getReader();
+       handle=reader;
+       void (async()=>{
+         try{
+           for(;;){
+             const {value:frame,done}=await reader.read();
+             if(done)break;
+             const now=performance.now();
+             if(frame.displayWidth&&frame.displayHeight&&feed===reader){paintFrom(frame,frame.displayWidth,frame.displayHeight,now);lastFrame=now}
+             frame.close();
            }
-           lastFrame=now;
-         }
-         frame.close();
-       }
-     }catch{}
-   })();
+         }catch{}
+       })();
+     }
+   }catch(error){stream.getTracks().forEach(t=>t.stop());throw error}
+   release();
+   capture=stream;feed=handle;lastFrame=performance.now();plainFeed=plain;
+   track.addEventListener('ended',()=>{if(capture===stream)stop()},{once:true});
  }
  // The capture sometimes delivers no picture at all. The page repaints at
  // least every second while recording, so three silent seconds mean that.
+ // The second try and later ones read the capture the plain way.
  async function revive(){
-   if(!active||reviving||performance.now()-lastFrame<3000)return;
+   const now=performance.now();
+   if(!active||reviving||now-lastFrame<3000||retries>=6)return;
    reviving=true;retries++;
-   try{await attach()}catch{lastFrame=performance.now()+4000}
+   try{await attach(retries>1||plainFeed)}catch{lastFrame=performance.now()+4000}
    reviving=false;
+ }
+ // Starts a recorder with the first format of the list. If it has produced
+ // nothing after five seconds although frames were sent, that compressor
+ // does not work on this PC: the next format takes over, into a new file.
+ function roll(order,format){
+   const type=order[0],[W,H]=format.size;
+   const made=new MediaRecorder(mixed,{mimeType:type,videoBitsPerSecond:format.bits,audioBitsPerSecond:192_000});
+   recorder=made;
+   const d=new Date(),pad=n=>String(n).padStart(2,'0');
+   file='VOOT_LIVE_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+(type.startsWith('video/mp4')?'.mp4':'.webm');
+   const name=file;
+   sent=0;direct=!!window.chrome?.webview;held=false;writing=Promise.resolve();
+   finished=new Promise(resolve=>{made.addEventListener('stop',()=>writing.then(resolve),{once:true})});
+   made.ondataavailable=e=>{
+     if(!e.data.size||recorder!==made)return;
+     got+=e.data.size;
+     if(!direct){chunks.push(e.data);return}
+     const piece=e.data;
+     writing=writing.then(async()=>{
+       if(!direct){chunks.push(piece);return}
+       try{
+         const reply=await fetch('/rec?name='+name,{method:'POST',body:piece});
+         if(!reply.ok)throw Error();
+         sent+=piece.size;
+       }catch{
+         // Nothing written yet: keep the recording in memory as before.
+         if(sent)say('録画をディスクに書き込めません。空き容量を確認してください。');
+         else{direct=false;chunks.push(piece)}
+       }
+     });
+   };
+   made.onstop=()=>{if(recorder===made)void writing.then(save)};
+   const failed=why=>{
+     if(recorder!==made||!active)return;
+     const rest=order.slice(1).filter(t=>codecName(t)!==codecName(type));
+     if(got||!rest.length){problem=why;stop();return}
+     fellBack=codecName(type);
+     try{made.stop()}catch{}
+     roll(rest,format);
+     say('録画中です（'+detail+'）。'+fellBack+' では録画のデータが作られなかったので、形式を切り替えました。');
+   };
+   made.onerror=()=>failed('録画の圧縮でエラーが起きました。');
+   clearTimeout(watch);
+   watch=setTimeout(()=>{if(active&&recorder===made&&!got){if(held)return;failed('録画のデータが作られませんでした。')}},6000);
+   made.start(1000);
+   detail=codecName(made.mimeType||type)+'、'+W+'×'+H+'、毎秒'+format.fps+'コマ'+(soft.active?'、CPUで圧縮':gpu?'、GPU：'+gpu:'');
  }
  async function start(){
    if(active||!supported)return false;
@@ -157,47 +223,26 @@ const Recorder=(()=>{
      const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
      pen=canvas.getContext('2d',{alpha:false});
      paint=canvas.captureStream(0).getVideoTracks()[0];
-     drawn=0;retries=0;pen.fillRect(0,0,W,H);paint.requestFrame();
+     drawn=0;retries=0;kept=0;pen.fillRect(0,0,W,H);paint.requestFrame();
      await attach();
      graph();
      if(ctx.state!=='running')await ctx.resume();
-     const mixed=new MediaStream([paint,...sink.stream.getAudioTracks()]);
-     recorder=new MediaRecorder(mixed,{mimeType:type,videoBitsPerSecond:format.bits,audioBitsPerSecond:192_000});
-     chunks=[];
-     const d=new Date(),pad=n=>String(n).padStart(2,'0');
-     file='VOOT_LIVE_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+(type.startsWith('video/mp4')?'.mp4':'.webm');
-     sent=0;direct=!!window.chrome?.webview;held=false;writing=Promise.resolve();
-     finished=new Promise(resolve=>{recorder.addEventListener('stop',()=>writing.then(resolve),{once:true})});
-     recorder.ondataavailable=e=>{
-       if(!e.data.size)return;
-       got+=e.data.size;
-       if(!direct){chunks.push(e.data);return}
-       const piece=e.data;
-       writing=writing.then(async()=>{
-         if(!direct){chunks.push(piece);return}
-         try{
-           const reply=await fetch('/rec?name='+file,{method:'POST',body:piece});
-           if(!reply.ok)throw Error();
-           sent+=piece.size;
-         }catch{
-           // Nothing written yet: keep the recording in memory as before.
-           if(sent)say('録画をディスクに書き込めません。空き容量を確認してください。');
-           else{direct=false;chunks.push(piece)}
-         }
-       });
-     };
-     recorder.onstop=()=>void writing.then(save);
-     recorder.onerror=()=>{problem='録画の圧縮でエラーが起きました。';stop()};
-     // A recorder that accepts the format but produces nothing: say so early
-     // instead of leaving an empty file after a long recording.
-     got=0;problem='';clearTimeout(watch);
-     watch=setTimeout(()=>{if(active&&!got&&!held){problem='録画のデータが作られませんでした。';stop()}},8000);
-     recorder.start(1000);
+     mixed=new MediaStream([paint,...sink.stream.getAudioTracks()]);
+     // The formats to fall back to when the first one produces nothing.
+     const order=[type,...vp8,...vp9].filter((t,i,a)=>a.indexOf(t)===i&&MediaRecorder.isTypeSupported(t));
+     chunks=[];got=0;problem='';fellBack='';
+     roll(order,format);
      active=true;startedAt=performance.now();session++;
      button.setAttribute('aria-pressed','true');document.body.classList.add('recording');
      label();timer=setInterval(label,500);
-     clearInterval(guard);guard=setInterval(revive,1000);
-     detail=codecName(recorder.mimeType||type)+'、'+W+'×'+H+'、毎秒'+format.fps+'コマ'+(soft.active?'、CPUで圧縮':gpu?'、GPU：'+gpu:'');
+     clearInterval(guard);guard=setInterval(revive,250);
+     // The compressor gives nothing out until it has taken in a number of
+     // frames, so a still page would look like a broken recorder. The last
+     // picture is sent again at the frame rate while nothing moves. An untouched
+     // canvas sends no frame, so one pixel is copied onto itself first.
+     clearInterval(beat);
+     const gap=1000/fps;
+     beat=setInterval(()=>{const now=performance.now();if(active&&now-sentAt>=gap*1.5){pen.drawImage(pen.canvas,0,0,1,1,0,0,1,1);paint.requestFrame();sentAt=now;kept++}},gap);
      say('録画中です（'+detail+'）。映像の枠内に見えているものが、そのまま動画になります。');
      return true;
    }catch(error){
@@ -208,7 +253,7 @@ const Recorder=(()=>{
  }
  function stop(){
    if(!active)return;
-   active=false;clearInterval(timer);clearTimeout(watch);clearInterval(guard);
+   active=false;clearInterval(timer);clearTimeout(watch);clearInterval(guard);clearInterval(beat);
    button.setAttribute('aria-pressed','false');document.body.classList.remove('recording');label();
    try{recorder.stop()}catch{}
    release();
@@ -219,7 +264,7 @@ const Recorder=(()=>{
  const advice='詳細設定の「録画の形式」を変えるか、「録画をCPUで圧縮」をオンにして起動し直してください。';
  function save(){
    const type=recorder.mimeType||'video/mp4',name=file;
-   if(problem||!got){say((problem||'録画のデータが作られませんでした。')+advice);if(!got)return}
+   if(problem||!got){say((problem||'録画のデータが作られませんでした。')+advice+'（取り込んだ絵：'+drawn+'コマ、取り込みのやり直し：'+retries+'回'+(plainFeed?'、別方式':'')+'）');if(!got)return}
    if(direct&&sent){
      last={name,size:sent};
      if(!problem)say('録画を保存しました：'+name+'（ダウンロードフォルダー、'+detail+'）');
@@ -237,5 +282,5 @@ const Recorder=(()=>{
  if(!supported)button.title='この環境では録画を使えません。';
  button.onclick=()=>{if(active)stop();else void start()};
  window.addEventListener('pagehide',stop);
- return {start,stop,pause,resume,play,get active(){return active},get session(){return session},get drawn(){return drawn},get gpu(){return gpu},get retries(){return retries},get held(){return held},get last(){return last},get finished(){return finished}};
+ return {start,stop,pause,resume,play,get active(){return active},get session(){return session},get drawn(){return drawn},get gpu(){return gpu},get retries(){return retries},get kept(){return kept},get plain(){return plainFeed},get detail(){return detail},get held(){return held},get last(){return last},get finished(){return finished}};
 })();
