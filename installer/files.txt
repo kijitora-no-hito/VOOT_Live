@@ -36,4 +36,5 @@ web/vision.js
 実行方法とIDEの開き方.md
 取扱説明書.html
 大会実況の出典.md
+差分のライセンス.md
 THIRD-PARTY-NOTICES.txt

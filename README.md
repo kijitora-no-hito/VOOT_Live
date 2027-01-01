@@ -8,7 +8,9 @@
 
 ## このフォーク（sports-cast ブランチ）について
 
-このブランチは [TypeNora/VOOT_Live](https://github.com/TypeNora/VOOT_Live) のフォークで、対戦の録画を「実況つきの番組」にまとめる機能を足しています。下の ZIP 版・MSI 版のリンクは元のアプリの配布物で、このブランチの機能は入っていません。使うときは [実行方法とIDEの開き方](実行方法とIDEの開き方.md) の手順でビルドしてください。操作は [使い方.txt](使い方.txt) にあります。
+このブランチは [TypeNora/VOOT_Live](https://github.com/TypeNora/VOOT_Live) のフォークで、対戦の録画を「実況つきの番組」にまとめる機能を足しています。配布物は「このフォークの版」と「本家の版」の2種類があり、下の [まずは ZIP 版で試す](#まずは-zip-版で試すwindows-x64) に分けて載せています。このブランチの機能が入っているのはフォークの版だけです。操作は [使い方.txt](使い方.txt) にあります。
+
+ライセンス：このフォークで加えた差分だけを MIT License で公開します（[差分のライセンス](差分のライセンス.md)）。本家の VOOT LIVE は対象外で、その利用条件は本家の定めに従います。リポジトリ全体が MIT License になるわけではありません。
 
 ### 元のアプリから足したもの
 
@@ -42,15 +44,24 @@
 
 ## まずは ZIP 版で試す（Windows x64）
 
-**[VOOT LIVE をダウンロード（ZIP 版・インストール不要）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)**
+配布物は2種類あります。入っている機能が違うので、選んでダウンロードしてください。どちらもインストール不要の ZIP 版です。
 
-[更新履歴](更新履歴.md) ・ [過去のバージョンを選ぶ](#リリース履歴) ・ [すべてのリリース](https://github.com/TypeNora/VOOT_Live/releases)
+| | このフォークの版（sports-cast） | 本家の版（TypeNora） |
+| --- | --- | --- |
+| ダウンロード | **[ZIP 版 v1.1.2-sports.1](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.1/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
+| 配布元 | [kijitora-no-hito/VOOT_Live のリリース](https://github.com/kijitora-no-hito/VOOT_Live/releases) | [TypeNora/VOOT_Live のリリース](https://github.com/TypeNora/VOOT_Live/releases) |
+| 内容 | 本家 v1.1.2 に、[このフォークで足した機能](#元のアプリから足したもの)を加えたもの | 本家の機能 |
+| インストーラー（MSI） | なし（ZIP 版のみ） | あり |
+
+フォークの版と本家の版は、別々のフォルダーに展開すれば両方置けます。フォークで足した機能について、本家の作者への問い合わせは控えてください。
+
+[更新履歴（本家）](更新履歴.md) ・ [本家の過去のバージョンを選ぶ](#リリース履歴) ・ [本家のすべてのリリース](https://github.com/TypeNora/VOOT_Live/releases)
 
 1. `VOOT_Live_win-x64.zip` を右クリックし、**すべて展開** を選びます。
 2. 展開した `VOOT_Live` フォルダーの **VootLive.exe** を開きます。移動するときはフォルダーごと移してください。
 3. **対戦動画** から試合を選ぶか、YouTube の URL を貼り付けて **開く** を押します。
 
-スタートメニューから起動したい方は、[配布ページ](https://github.com/TypeNora/VOOT_Live/releases/latest) の末尾が `.msi` のファイルを開いて **インストール** を押します。ZIP 版と MSI 版はどちらか一つで使えます。
+スタートメニューから起動したい方は、本家の [配布ページ](https://github.com/TypeNora/VOOT_Live/releases/latest) の末尾が `.msi` のファイルを開いて **インストール** を押します。ZIP 版と MSI 版はどちらか一つで使えます。MSI は本家の版だけです。
 
 どちらの版も [Microsoft Edge WebView2 ランタイム](https://developer.microsoft.com/microsoft-edge/webview2/) を使います。アプリ本体とインストーラーは未署名です。配布ページの `.sha256` はファイルの照合に使えます。
 
@@ -61,6 +72,8 @@
 初回ガイドで OBS 配信か YouTube Live を選びます。「OBS設定」でいつでも再表示できます。Windows 11 の「共有画面取り込み」は Windows から直接ウィンドウ映像を受け取り、Windows 10 は従来の選択画面を使用します。OBSの仮想カメラは別の「OBS仮想カメラ」ボタンから選びます。手動で使う場合、WebSocket や OBS のパスワードは不要です。
 
 ## リリース履歴
+
+この表は本家（TypeNora/VOOT_Live）のリリースです。フォークの版は [フォークのリリース](https://github.com/kijitora-no-hito/VOOT_Live/releases) にあります。
 
 使いたいバージョンの ZIP か MSI を選んでください。バージョン番号を押すと、その版の更新内容とファイルの確認用データ（SHA-256）を開けます。
 

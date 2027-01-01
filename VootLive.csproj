@@ -24,6 +24,7 @@
   <Content Include="取扱説明書.html" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="使い方.txt" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="大会実況の出典.md" CopyToOutputDirectory="PreserveNewest"/>
+  <Content Include="差分のライセンス.md" CopyToOutputDirectory="PreserveNewest"/>
   <Content Include="match-data/*.json" CopyToOutputDirectory="PreserveNewest"/>
 </ItemGroup>
 <!-- WebView2 adds both UI controls. Its WPF control pulls a conflicting WindowsBase into WinForms builds. -->
