@@ -15,7 +15,7 @@ const Tutorial=(()=>{
  async function film(fromStart){
    if(Recorder.active||!Playback.file)return;
    if(fromStart){video.pause();Playback.seek(0);if(el('seriesCast').checked)el('seriesReset').click()}
-   if(await Recorder.start())void video.play();
+   await Recorder.start();
  }
  const all={
    file:{title:'動画ファイルを開く',tab:null,targets:['fileSource'],
@@ -37,7 +37,7 @@ const Tutorial=(()=>{
    cast:{title:'放送席の三人を決める（任意）',tab:'detailTab',targets:['castDrops'],
      text:'<p>放送席に出す立ち絵と名前です。画像ファイルを枠にドラッグ＆ドロップするか、枠を押して選びます。設定しなくても、丸いアイコンで進行します。</p><p>三人の声は、上の「実況の声」「解説の声」「コーラーの声」です。</p>'},
    record:{title:'録画を始める',tab:null,targets:['recordVideo'],
-     text:'<p>下のボタンを押すと、録画と再生を一緒に始めます。映像の枠の中に見えているものが、動画の音と読み上げつきで、そのまま動画になります。</p><p>録画中はこの案内を隠します。止めるときは「■ 録画停止」を押します。シリーズ番組は、決着後のまとめが終わると自動で止まります。</p><p>録画中は VOOT LIVE を前面に置いたままにしてください。</p>',
+     text:'<p>下のボタンを押すと、録画・番組（オープニング）・再生がまとめて始まります。途中から始めたいときは、先に映像の下のバーで位置を合わせて「今の位置から録画」を押します。画面の「● 番組を開始（録画）」ボタンでも同じです。</p><p>映像の枠の中に見えているものが、動画の音と読み上げつきで、そのまま動画になります。</p><p>録画中はこの案内を隠します。止めるときは「■ 録画停止」を押します。シリーズ番組は、決着後のまとめが終わると自動で止まります。</p><p>録画中は VOOT LIVE を前面に置いたままにしてください。</p>',
      done:()=>Recorder.active,
      acts:[['● 録画して先頭から再生',()=>film(true)],['今の位置から録画',()=>film(false)]]},
    finish:{title:'できあがり',tab:null,targets:[],
@@ -90,7 +90,6 @@ const Tutorial=(()=>{
    if(Recorder.active!==filming){
      filming=Recorder.active;
      if(filming){
-       if(step===all.record&&video.paused)void video.play();
        panel.classList.add('filming');unmark();
      }else{
        panel.classList.remove('filming');

@@ -78,7 +78,31 @@ const Recorder=(()=>{
    },()=>finish(false));
    return handle;
  }
+ // How far the recording has come through the video file. Shown outside the
+ // picture area, so it does not get into the recording.
+ const progress=el('recProgress'),clock=v=>{v=Math.max(0,Math.floor(v));const h=Math.floor(v/3600),m=Math.floor(v%3600/60),s=v%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')};
+ let from=null;
+ function showProgress(){
+   const total=video.duration,on=active&&typeof Playback==='object'&&Playback.file&&total>0&&isFinite(total);
+   if(progress.hidden===on)progress.hidden=!on;
+   if(!on){from=null;return}
+   const at=Math.min(total,video.currentTime),part=at/total,now=performance.now();
+   // The time left is judged from the pace so far, skipped parts included.
+   // Only the time the video was moving counts: the booth scenes stand still.
+   if(!from||at<from.at)from={at,last:now,gone:0};
+   if(!video.paused)from.gone+=Math.min(2000,now-from.last);
+   from.last=now;
+   const gone=from.gone/1000,moved=at-from.at;
+   const left=gone>=30&&moved>=20?(total-at)*gone/moved:NaN;
+   const series=typeof Series==='object'&&el('seriesCast').checked?Series.score:null;
+   const bar=progress.firstElementChild;
+   bar.firstElementChild.style.width=(part*100).toFixed(1)+'%';bar.setAttribute('aria-valuenow',String(Math.round(part*100)));
+   progress.lastElementChild.textContent='録画中　動画の '+Math.floor(part*100)+'%（'+clock(at)+' / '+clock(total)+'）'
+     +(left>=0?'　最後まで 約'+(left<90?Math.max(1,Math.round(left/10)*10)+'秒':Math.round(left/60)+'分'):'')
+     +(series?'　シリーズ '+series[0]+' - '+series[1]+'（'+el('seriesTarget').value+'本先取。決着すると、そこで録画が終わります）':'');
+ }
  function label(){
+   showProgress();
    if(!active){button.textContent='● 録画';return}
    const s=Math.floor((performance.now()-startedAt)/1000);
    button.textContent='■ 録画停止 '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -244,6 +268,7 @@ const Recorder=(()=>{
      const gap=1000/fps;
      beat=setInterval(()=>{const now=performance.now();if(active&&now-sentAt>=gap*1.5){pen.drawImage(pen.canvas,0,0,1,1,0,0,1,1);paint.requestFrame();sentAt=now;kept++}},gap);
      say('録画中です（'+detail+'）。映像の枠内に見えているものが、そのまま動画になります。');
+     window.dispatchEvent(new Event('voot-record-start'));
      return true;
    }catch(error){
      release();

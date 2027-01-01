@@ -29,6 +29,7 @@
 <label title="評価ゲージと評価文字を表示"><input type=checkbox id="meter" aria-label="評価ゲージ" checked> <span>評価<span class="meterSuffix">ゲージ</span></span></label><label title="実況の字幕を表示"><input type=checkbox id="commentary" checked> 実況</label><label title="解説の字幕を表示"><input type=checkbox id="insight" checked> 解説</label><label title="字幕の表示に関係なく、実況と解説を両方読み上げます"><input type=checkbox id="voice" checked> 読み上げ</label><label title="感嘆表現（おおっ！ など）。次の発言から反映します"><input type=checkbox id="expressive" aria-label="感嘆表現"> <span class="long">感嘆表現</span><span class="short">感嘆</span></label><label title="収録解説を優先"><input type=checkbox aria-label="収録解説を優先" id="guide" checked> <span class="long">収録解説を優先</span><span class="short">収録優先</span></label></div>
 </div></div>
 <div id="playbackNote" role="status" hidden></div>
+<div id="recProgress" hidden><div class="bar" role="progressbar" aria-label="録画の進み具合" aria-valuemin="0" aria-valuemax="100"><i></i></div><span></span></div>
 <div id="obsCameraRow"><button id="obsGo" type="button" hidden aria-pressed="false">OBS実況を開始</button><button id="obsSetup" type="button" hidden>OBS設定</button><button id="obsCameraSource" type="button" aria-pressed="false" title="OBSの仮想カメラを使用（マイク不要）">OBS仮想カメラ</button> <small>窓共有が遅い場合：OBS側で仮想カメラを開始してから押します。</small></div>
 <section id="panel">
 <div class="track" role="meter" aria-label="評価ゲージ" aria-valuemin="-100" aria-valuemax="100">
@@ -297,7 +298,7 @@
   <p>VOOT LIVEの上部の「動画ファイル」を押して、PCにある対戦の動画を選びます。ウィンドウへのドラッグ＆ドロップでも開けます。</p>
   <figure class="guide-diagram"><figcaption>操作イメージ <b>VOOT LIVE 上部</b></figcaption><div class="guide-ui-row"><b class="guide-ui-chip focus">① 動画ファイル</b><span class="guide-ui-field focus">② mp4 などを選ぶ</span><b class="guide-ui-chip">③ ● 録画</b></div></figure>
   <div class="line"><button type="button" id="guideTutorial">チュートリアルで順番に進める</button><button type="button" id="guideGoFile">動画ファイルを選ぶ</button></div>
-  <p class="obs-guide-note">「● 録画」で、実況と評価ゲージの入った動画をダウンロードフォルダーに保存できます。設定の「シリーズ番組」をオンにすると、○本先取の対戦を放送席つきの一本にまとめます。番組を録画できる状態になると、録画ボタンが赤く点滅します。操作が分からなくなったら、上部の「チュートリアル」からやり直せます。</p>
+  <p class="obs-guide-note">「● 録画」で、実況と評価ゲージの入った動画をダウンロードフォルダーに保存できます。設定の「シリーズ番組」をオンにすると、○本先取の対戦を放送席つきの一本にまとめます。番組を録画できる状態になると、録画ボタンが「● 番組を開始（録画）」に変わって赤く点滅します。押すと、今の位置から録画・オープニング・再生がまとめて始まります。操作が分からなくなったら、上部の「チュートリアル」からやり直せます。</p>
  </section>
  <section data-guide="source" hidden>
   <p>OBSで「仮想カメラ」の横の歯車を開き、<strong>ゲーム映像だけ</strong>を選びます。</p>

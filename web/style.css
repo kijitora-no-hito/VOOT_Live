@@ -961,3 +961,8 @@ body.window-eval-paused :is(#panel,.captionBounds,.gains,.floatMeter,.sideMeter)
 #seriesBadge b.me{color:#ff7a88}
 #seriesBadge b.foe{color:#7fb0ff}
 #seriesBadge i{font-style:normal;font-size:1.7em;font-weight:900;font-variant-numeric:tabular-nums}
+#recProgress{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:.9rem;color:#ffd9d4}
+#recProgress[hidden]{display:none}
+#recProgress .bar{flex:0 0 min(34%,260px);height:8px;border-radius:4px;background:#2a3444;overflow:hidden}
+#recProgress .bar i{display:block;height:100%;width:0;background:#e0392c;border-radius:4px}
+body.program #recProgress{display:none}

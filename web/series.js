@@ -23,7 +23,7 @@ const Series=(()=>{
  // the next match.
  const edge=3,lead=2.6,tail=1.3,slow=.6,scanRate=4;
  let source=null,matches=[],score=[0,0],match=null,round=null,key='',lastStart=-Infinity,due=null,busy=false,over=false,talked=0;
- let names=['',''],english=false,run=0,expectPlay=false,opened=false,filmed=0,lastSeek=-Infinity;
+ let names=['',''],english=false,run=0,expectPlay=false,opened=false,filmed=0,lastSeek=-Infinity,beganAt=-Infinity,wantOpen=false;
  const goal=()=>Math.max(1,Math.min(99,Math.round(Number(target.value))||11));
  const roundsToWin=()=>Math.max(1,Math.min(5,Number(perMatch.value)||2));
  const L=(ja,en)=>english?en:ja;
@@ -175,9 +175,11 @@ const Series=(()=>{
    if(busy)return;
    if(vid!==source){source=vid;reset()}
    if(!active)return;
-   // A series opens in the studio, before its first match.
-   if(!opened&&on.checked&&Playback.file&&!video.paused&&!matches.length){
-     opened=true;
+   // A recorded series opens in the studio, before its first match. Playing
+   // the video without recording does not start the programme.
+   if(!Recorder.active)wantOpen=false;
+   if(!opened&&wantOpen&&on.checked&&Playback.file&&!video.paused&&!matches.length){
+     opened=true;wantOpen=false;
      if(!r.started||r.done){
        const script=openScript();
        void interlude({opening:true,talk:true,over:false,resume:null,script,ai:rewrite(script)});
@@ -573,7 +575,7 @@ const Series=(()=>{
    Recorder.resume();
  }
  async function interlude(plan){
-   busy=true;
+   busy=true;if(plan.talk)beganAt=performance.now();
    const mine=++run,alive=()=>mine===run;
    const from=video.currentTime;
    SpeechOutput.hush(true);
@@ -608,6 +610,8 @@ const Series=(()=>{
  }
  video.addEventListener('play',()=>{
    if(expectPlay){expectPlay=false;return}
+   // The studio is about to come up: the video waits behind it.
+   if(busy&&studio.hidden&&curtain.hidden&&performance.now()-beganAt<1500){video.pause();return}
    if(!busy||studio.hidden)return;
    // A jump in the video starts it again: the studio carries on. Pressing
    // play is the user's way to leave the studio.
@@ -615,6 +619,26 @@ const Series=(()=>{
    abort();
  });
  video.addEventListener('seeking',()=>{lastSeek=performance.now()});
+ // The record button starts everything from where the video stands: the
+ // recording, the programme with its opening, and the video itself. Before
+ // the video was ever read there are no names yet; then update() opens the
+ // series as soon as it plays.
+ window.addEventListener('voot-record-start',()=>{
+   filmed=Recorder.session;
+   if(!Playback.file)return;
+   const fresh=on.checked&&!matches.some(m=>m.winner!=null);
+   if(fresh){
+     abort();reset();
+     if(source!=null&&source===vid&&!(roundInfo.started&&!roundInfo.done)){
+       opened=true;
+       const script=openScript();
+       void interlude({opening:true,talk:true,over:false,resume:null,script,ai:rewrite(script)});
+       return;
+     }
+     wantOpen=true;
+   }
+   if(!busy&&video.paused){expectPlay=true;video.play().catch(()=>{})}
+ });
  // The video ran out with a round still open: what was left settles it.
  video.addEventListener('ended',()=>{
    if(busy||!on.checked||!round||round.winner!=null)return;
@@ -783,12 +807,13 @@ const Series=(()=>{
  // The record button blinks while a programme can be started: the series is
  // on, a video file is open, nothing is being recorded and no match is
  // decided yet, so the recording would begin with the opening.
- const recButton=el('recordVideo');
+ const recButton=el('recordVideo'),recTitle=recButton.title;
  function cue(){
    const ready=on.checked&&!!Playback.file&&!Recorder.active&&!recButton.disabled&&!matches.some(m=>m.winner!=null);
    if(ready===recButton.classList.contains('cue'))return;
    recButton.classList.toggle('cue',ready);
-   if(!Recorder.active)recButton.textContent=ready?'● 番組を録画':'● 録画';
+   if(!Recorder.active)recButton.textContent=ready?'● 番組を開始（録画）':'● 録画';
+   recButton.title=ready?'今の位置から、録画・番組のオープニング・再生をまとめて始めます。先に下のバーで始める位置を合わせてください。ダウンロードフォルダーに保存します':recTitle;
  }
  setInterval(cue,400);on.addEventListener('change',cue);
  return {update,aiReply,save,reset,record,thumbnail,setPortrait,clearPortrait,portraits,get busy(){return busy},get score(){return score.slice()},get matches(){return matches}};
