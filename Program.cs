@@ -129,7 +129,16 @@ class Live : Form {
  // effect at the next start.
  var softEncodeFlag=Path.Combine(dataFolder,"software-encode.flag");
  bool softEncode=File.Exists(softEncodeFlag);
- var env=await CoreWebView2Environment.CreateAsync(null,dataFolder,new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --auto-accept-this-tab-capture --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"+(softEncode?" --disable-accelerated-video-encode":"")));
+ // Which graphics adapter the browser part runs on, on PCs with more than
+ // one: the adapter's name, or no file (Windows decides). The recording is
+ // compressed by that adapter.
+ var gpuChoiceFile=Path.Combine(dataFolder,"gpu-choice.txt");
+ var gpus=GpuList.Read();
+ string GpuChoice(){try{var v=File.Exists(gpuChoiceFile)?File.ReadAllText(gpuChoiceFile).Trim():"";return gpus.Any(g=>g.Name==v)?v:"auto";}catch(IOException){return "auto";}catch(UnauthorizedAccessException){return "auto";}}
+ string gpuChoice=GpuChoice();
+ var gpuArg="";
+ if(gpuChoice!="auto"){var g=gpus.First(x=>x.Name==gpuChoice);gpuArg=" --use-adapter-luid="+g.High+","+g.Low;}
+ var env=await CoreWebView2Environment.CreateAsync(null,dataFolder,new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --auto-accept-this-tab-capture --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"+(softEncode?" --disable-accelerated-video-encode":"")+gpuArg));
  await view.EnsureCoreWebView2Async(env);
  var core=view.CoreWebView2; if(test)core.IsMuted=true;
  core.Settings.AreHostObjectsAllowed=false;
@@ -304,6 +313,17 @@ class Live : Form {
      else if(soft.ValueKind==JsonValueKind.False)File.Delete(softEncodeFlag);
    }catch(IOException){}catch(UnauthorizedAccessException){}
    if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{softEncode=new{active=softEncode,next=File.Exists(softEncodeFlag)}}));
+   return;
+ }
+ if(doc.RootElement.TryGetProperty("gpuChoice",out var gpu)){
+   try{
+     if(gpu.ValueKind==JsonValueKind.String){
+       var v=gpu.GetString();
+       if(v=="auto")File.Delete(gpuChoiceFile);
+       else if(gpus.Any(g=>g.Name==v)){Directory.CreateDirectory(dataFolder);File.WriteAllText(gpuChoiceFile,v!);}
+     }
+   }catch(IOException){}catch(UnauthorizedAccessException){}
+   if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{gpuChoice=new{list=gpus.Select(g=>g.Name).Distinct().ToArray(),active=gpuChoice,next=GpuChoice()}}));
    return;
  }
  if(doc.RootElement.TryGetProperty("capture",out var enabled)){

@@ -9,7 +9,22 @@ const Recorder=(()=>{
  // vp9, vp8: WebM, for PCs whose H.264 recording comes out broken.
  const formats={auto:{types:[...mp4,...vp9,...vp8],fps:60,bits:16_000_000,size:[1920,1080]},light:{types:[...mp4,...vp8],fps:30,bits:6_000_000,size:[1280,720]},vp9:{types:[...vp9,...vp8,...mp4],fps:60,bits:12_000_000,size:[1920,1080]},vp8:{types:[...vp8,...mp4],fps:30,bits:6_000_000,size:[1280,720]}};
  const formatPick=el('recFormat'),softPick=el('recSoft'),softNote=el('recSoftNote'),host=window.chrome?.webview;
- let soft={active:false,next:false},watch=0,got=0;
+ let soft={active:false,next:false},watch=0,got=0,gpuPending=false;
+ // The adapter this page is drawn with, as the browser reports it. The
+ // recording is compressed by the same adapter unless the CPU does it.
+ const gpuPick=el('recGpu'),gpuNote=el('recGpuNote');
+ const gpu=(()=>{
+   try{
+     const gl=document.createElement('canvas').getContext('webgl');
+     const info=gl?.getExtension('WEBGL_debug_renderer_info');
+     const raw=info?String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)):'';
+     gl?.getExtension('WEBGL_lose_context')?.loseContext();
+     const inner=/^ANGLE \((.*)\)$/.exec(raw)?.[1]??raw;
+     const parts=inner.split(',').map(p=>p.trim());
+     return (parts[1]||parts[0]||'').replace(/\s+Direct3D.*$/,'').replace(/\s+\(0x[0-9A-Fa-f]+\)/,'').trim();
+   }catch{return ''}
+ })();
+ function gpuLine(){gpuNote.textContent=(gpu?'いま使っているGPU：'+gpu+'。':'')+(gpuPending?'VOOT LIVE を起動し直すと切り替わります。':'')}
  try{formatPick.value=localStorage.getItem('rec-format')||'auto'}catch{}
  if(!formats[formatPick.value])formatPick.value='auto';
  formatPick.onchange=()=>{try{localStorage.setItem('rec-format',formatPick.value)}catch{}};
@@ -22,7 +37,16 @@ const Recorder=(()=>{
    });
    softPick.onchange=()=>host.postMessage({softEncode:softPick.checked});
    host.postMessage({softEncode:null});
- }else softPick.disabled=true;
+   host.addEventListener('message',e=>{
+     const g=e.data?.gpuChoice;if(!g)return;
+     for(const o of [...gpuPick.options].slice(1))o.remove();
+     for(const name of g.list||[])gpuPick.add(new Option(name,name));
+     gpuPick.value=g.next;gpuPending=g.next!==g.active;gpuLine();
+   });
+   gpuPick.onchange=()=>host.postMessage({gpuChoice:gpuPick.value});
+   host.postMessage({gpuChoice:null});
+ }else softPick.disabled=gpuPick.disabled=true;
+ gpuLine();
  let ctx=null,sink=null,recorder=null,capture=null,chunks=[],active=false,startedAt=0,timer=0,last=null;
  // A long recording is written to disk piece by piece through the app, so
  // that it never has to fit in memory. file: its name, sent: bytes written.
@@ -173,7 +197,7 @@ const Recorder=(()=>{
      button.setAttribute('aria-pressed','true');document.body.classList.add('recording');
      label();timer=setInterval(label,500);
      clearInterval(guard);guard=setInterval(revive,1000);
-     detail=codecName(recorder.mimeType||type)+'、'+W+'×'+H+'、毎秒'+format.fps+'コマ'+(soft.active?'、CPUで圧縮':'');
+     detail=codecName(recorder.mimeType||type)+'、'+W+'×'+H+'、毎秒'+format.fps+'コマ'+(soft.active?'、CPUで圧縮':gpu?'、GPU：'+gpu:'');
      say('録画中です（'+detail+'）。映像の枠内に見えているものが、そのまま動画になります。');
      return true;
    }catch(error){
@@ -213,5 +237,5 @@ const Recorder=(()=>{
  if(!supported)button.title='この環境では録画を使えません。';
  button.onclick=()=>{if(active)stop();else void start()};
  window.addEventListener('pagehide',stop);
- return {start,stop,pause,resume,play,get active(){return active},get session(){return session},get drawn(){return drawn},get retries(){return retries},get held(){return held},get last(){return last},get finished(){return finished}};
+ return {start,stop,pause,resume,play,get active(){return active},get session(){return session},get drawn(){return drawn},get gpu(){return gpu},get retries(){return retries},get held(){return held},get last(){return last},get finished(){return finished}};
 })();

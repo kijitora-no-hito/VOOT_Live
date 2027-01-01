@@ -41,6 +41,7 @@
 !/web/series.js
 !/web/tutorial.js
 !/AiCli.cs
+!/GpuList.cs
 !/web/stages.js
 !/web/style.css
 !/web/vision.js
