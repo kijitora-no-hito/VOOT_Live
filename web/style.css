@@ -897,3 +897,35 @@ body.window-eval-paused :is(#panel,.captionBounds,.gains,.floatMeter,.sideMeter)
 #seriesCurtain{position:absolute;inset:0;z-index:61;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4em;color:#fff;background:linear-gradient(135deg,#0b1230,#1b2a6b);font-family:"Yu Gothic UI","Meiryo",sans-serif}
 #seriesCurtain em{font-size:2em;font-style:italic;font-weight:900;letter-spacing:.3em;color:#ffd23c}
 #seriesCurtain b{font-size:4.5em;font-weight:900;letter-spacing:.12em}
+
+/* Pictures of the three voices: the drop slots in the settings. */
+#castDrops{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.castDrop{position:relative;width:78px;height:104px;box-sizing:border-box;border:2px dashed #7d8bb5;border-radius:6px;display:grid;place-items:end center;cursor:pointer;overflow:hidden;background:rgba(120,140,200,.08)}
+.castDrop.over{border-color:#ffd23c;border-style:solid;background:rgba(255,210,60,.18)}
+.castDrop:focus-visible{outline:2px solid #ffd23c;outline-offset:2px}
+.castDrop img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.castDrop span{position:relative;font-size:11px;font-weight:700;padding:1px 6px;margin-bottom:3px;border-radius:3px;background:rgba(0,0,0,.6);color:#fff}
+.castDrop button{position:absolute;right:2px;top:2px;width:20px;height:20px;padding:0;line-height:1;border-radius:50%;font-weight:900}
+/* The studio with pictures: the three stand behind the desk on the right. */
+#studio .stSeat img{display:none}
+#studio.cast #studioScore{height:12.4em;padding:.7em 1.2em;gap:.4em}
+#studio.cast #studioScore small:first-child{display:none}
+#studio.cast #studioScore small{font-size:1.1em}
+#studio.cast #studioScore div b{font-size:1.7em}
+#studio.cast #studioScore div i{font-size:2.6em}
+#studio.cast .stSeats{left:63.5em;right:1.5em;top:17.6em;height:27.2em;justify-content:center;align-items:stretch}
+#studio.cast .stSeat,#studio.cast .stSeat.on{z-index:auto;transform:none;transition:none;flex:1;width:auto;min-width:0;justify-content:flex-end}
+#studio.cast .stSeat b,#studio.cast .stSeat small,#studio.cast .stSeat i{z-index:6}
+#studio.cast .stSeat i{position:relative}
+#studio.cast .stSeat b{max-width:95%;padding:.1em .6em}
+#studio.cast .stDesk{z-index:5}
+#studio.cast #studioLine{z-index:7}
+#studio.cast .stSeat.fig i{display:none}
+#studio.cast .stSeat.fig img{display:block;position:absolute;z-index:2;left:-6em;right:-6em;margin:0 auto;bottom:-7em;height:34em;width:auto;max-width:21em;object-fit:contain;object-position:bottom;transform-origin:50% 85%;filter:brightness(.62) saturate(.8);transition:filter .2s,transform .2s}
+#studio.cast .stSeat.fig.bust img{bottom:1.9em;height:auto;max-height:24em;width:13em;max-width:none}
+#studio.cast .stSeat.fig.on img{z-index:3;filter:none;animation:stFig .55s ease-in-out infinite alternate}
+@keyframes stFig{from{transform:scale(1.05)}to{transform:scale(1.05) translateY(-.45em)}}
+.castSeat{display:inline-flex;flex-direction:column;align-items:center;gap:4px}
+.castSeat input{width:96px;box-sizing:border-box;font-size:12px;text-align:center}
+#castDrops>span:first-child{flex-basis:100%;font-weight:700}
+#castNote{flex-basis:100%}

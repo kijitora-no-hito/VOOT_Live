@@ -403,6 +403,13 @@ const Series=(()=>{
    if(ai.value===engine&&reply?.error==='missing')note(engine+' コマンドが見つかりません。インストールとサインインを済ませると使えます。');
  });
 
+ // Names for the three seats. An empty field shows the name of the voice.
+ const nameFields=[0,1,2].map(i=>el('castName'+i));
+ try{
+   const kept=JSON.parse(localStorage.getItem('cast-names')||'[]');
+   for(const [i,field] of nameFields.entries())if(typeof kept[i]==='string')field.value=kept[i].slice(0,16);
+ }catch{}
+ for(const field of nameFields)field.addEventListener('input',()=>localStorage.setItem('cast-names',JSON.stringify(nameFields.map(f=>f.value.trim()))));
  // ---- the studio --------------------------------------------------------
  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const roleNames=()=>[L('実況','Play-by-play'),L('解説','Analyst'),L('コーラー','Caller')];
@@ -417,7 +424,7 @@ const Series=(()=>{
  }
  new ResizeObserver(layout).observe(screen);
  function seats(){
-   const people=voiceNames(),roles=roleNames();
+   const voices=voiceNames(),roles=roleNames(),people=voices.map((v,i)=>nameFields[i].value.trim()||v);
    for(const [i,seat] of [...studio.querySelectorAll('.stSeat')].entries()){
      seat.querySelector('i').textContent=[...(people[i]||roles[i])][0]||'';
      seat.querySelector('b').textContent=people[i]||roles[i];
@@ -463,7 +470,7 @@ const Series=(()=>{
  function talking(who,text){
    for(const [i,seat] of [...studio.querySelectorAll('.stSeat')].entries())seat.classList.toggle('on',i===who);
    caption.className='who'+who;
-   caption.querySelector('b').textContent=who<0?'':roleNames()[who];
+   caption.querySelector('b').textContent=who<0?'':nameFields[who].value.trim()||roleNames()[who];
    caption.querySelector('span').textContent=text;
    caption.hidden=!text;
  }
@@ -594,6 +601,82 @@ const Series=(()=>{
    if(due){const plan=due;due=null;void interlude(plan)}
  });
  on.addEventListener('change',()=>{if(!on.checked)abort()});
+ // ---- pictures of the three voices --------------------------------------
+ // One picture for each seat, dropped onto its slot in the settings. They
+ // are kept in this app's own storage on this PC and shown in the studio.
+ const slots=[...document.querySelectorAll('.castDrop')],figures=[...studio.querySelectorAll('.stSeat')],picker=el('castFile'),castNote=el('castNote');
+ const urls=[null,null,null];
+ let picking=0;
+ const shelf=new Promise((resolve,reject)=>{
+   const q=indexedDB.open('voot-live-cast',1);
+   q.onupgradeneeded=()=>q.result.createObjectStore('portraits');
+   q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+ });
+ const kept=async(mode,work)=>{
+   const db=await shelf;
+   return new Promise((resolve,reject)=>{
+     const q=work(db.transaction('portraits',mode).objectStore('portraits'));
+     q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+   });
+ };
+ function showPortrait(i,blob){
+   if(urls[i])URL.revokeObjectURL(urls[i]);
+   urls[i]=blob?URL.createObjectURL(blob):null;
+   const small=slots[i].querySelector('img'),big=figures[i].querySelector('img');
+   for(const img of [small,big]){img.hidden=!blob;if(blob)img.src=urls[i];else img.removeAttribute('src')}
+   slots[i].querySelector('button').hidden=!blob;
+   figures[i].classList.toggle('fig',!!blob);
+   // A full-length picture stands behind the desk. A bust sits on its edge.
+   if(blob)big.onload=()=>figures[i].classList.toggle('bust',big.naturalHeight<big.naturalWidth*1.6);
+   studio.classList.toggle('cast',urls.some(Boolean));
+ }
+ async function setPortrait(i,file){
+   if(!file||i<0||i>2)return false;
+   if(!/^image\/(png|webp|jpeg|gif)$/.test(file.type)||file.size>40*1024*1024){
+     castNote.textContent='PNG、WebP、JPEG、GIF の画像（40MBまで）を使えます。';return false;
+   }
+   try{
+     const picture=await createImageBitmap(file);
+     // Large enough for a 4K picture, small enough to keep.
+     const scale=Math.min(1,1600/Math.max(picture.width,picture.height));
+     const canvas=document.createElement('canvas');
+     canvas.width=Math.max(1,Math.round(picture.width*scale));canvas.height=Math.max(1,Math.round(picture.height*scale));
+     canvas.getContext('2d').drawImage(picture,0,0,canvas.width,canvas.height);
+     picture.close();
+     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+     if(!blob)throw new Error('encode');
+     await kept('readwrite',s=>s.put(blob,i));
+     showPortrait(i,blob);
+     castNote.textContent='';
+     return true;
+   }catch{
+     castNote.textContent='この画像は読み込めませんでした。';return false;
+   }
+ }
+ async function clearPortrait(i){
+   try{await kept('readwrite',s=>s.delete(i))}catch{}
+   showPortrait(i,null);
+ }
+ for(const [i,slot] of slots.entries()){
+   slot.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';slot.classList.add('over')}});
+   slot.addEventListener('dragleave',()=>slot.classList.remove('over'));
+   slot.addEventListener('drop',async e=>{
+     e.preventDefault();slot.classList.remove('over');
+     // Several pictures at once fill this seat and the ones after it.
+     const files=[...e.dataTransfer.files];
+     for(const [k,file] of files.slice(0,3-i).entries())await setPortrait(i+k,file);
+   });
+   const choose=()=>{picking=i;picker.value='';picker.click()};
+   slot.addEventListener('click',e=>{if(e.target.tagName!=='BUTTON')choose()});
+   slot.addEventListener('keydown',e=>{if(e.target===slot&&(e.key==='Enter'||e.key===' ')){e.preventDefault();choose()}});
+   slot.querySelector('button').addEventListener('click',()=>void clearPortrait(i));
+ }
+ picker.addEventListener('change',()=>void setPortrait(picking,picker.files[0]));
+ const portraits=(async()=>{
+   for(const i of [0,1,2]){
+     try{const blob=await kept('readonly',s=>s.get(i));if(blob)showPortrait(i,blob)}catch{}
+   }
+ })();
  // ---- a thumbnail for the video site -------------------------------------
  // 1280x720: a moment of the series (its biggest hit, or the picture now)
  // behind the two names. The result is shown only when asked for.
@@ -676,5 +759,5 @@ const Series=(()=>{
  };
  el('seriesReset').onclick=()=>{abort();reset()};
  el('seriesSave').onclick=()=>{if(!save())note('まだ記録する試合がありません。')};
- return {update,aiReply,save,reset,record,thumbnail,get busy(){return busy},get score(){return score.slice()},get matches(){return matches}};
+ return {update,aiReply,save,reset,record,thumbnail,setPortrait,clearPortrait,portraits,get busy(){return busy},get score(){return score.slice()},get matches(){return matches}};
 })();

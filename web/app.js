@@ -3921,8 +3921,13 @@ $('url').addEventListener('paste',e=>{
 $('urlform').onsubmit=e=>{e.preventDefault();acceptURL(val('url'))};
 
 $('channel').onclick=()=>acceptURL('https://www.youtube.com/playlist?list='+referencePlaylist);
-window.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('text/uri-list'))e.preventDefault()});
+window.addEventListener('dragover',e=>{
+ if(e.dataTransfer.types.includes('Files')){e.preventDefault();if(!e.target.closest?.('.castDrop'))e.dataTransfer.dropEffect='none'}
+ else if(e.dataTransfer.types.includes('text/uri-list'))e.preventDefault();
+});
 window.addEventListener('drop',e=>{
+ // A file dropped beside a slot would replace the app with that file.
+ if(e.dataTransfer.types.includes('Files')){e.preventDefault();return}
  const value=(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain')).trim();
  if(Links.parse(value)){e.preventDefault();acceptURL(value)}
 });
