@@ -473,13 +473,16 @@ const Vision=(()=>{
  function readMessage(data,templates){
    if(data.length<135*w*4)return '';
    for(const [kind,x,y,dx,dy,cols,mask] of templates){
+     // An orange sky passes the usual red test and fills the gaps between
+     // the strokes. Try YOU LOSE again counting only the deep red of the ink.
+     for(const deep of kind==='lose'?[false,true]:[false])
      for(const offset of [0,1,-1,2,-2,w,-w,w+1,w-1,1-w,-1-w]){
        let misses=0;
        const limit=mask.length*(kind==='replay' ? .20:.18);
        for(let j=0;j<mask.length&&misses<=limit;j++){
          const p=4*((y+Math.floor(j/cols)*dy)*w+x+j%cols*dx+offset);
          const r=data[p],g=data[p+1],b=data[p+2];
-         const ink=kind==='lose'?r>110&&r-g>70&&r-b>52:
+         const ink=kind==='lose'?r>110&&r-g>70&&r-b>52&&(!deep||g<85):
            kind==='win'?b>=110&&b-r>72&&b-g>65:g>153&&g-b>55&&r>56&&g-r>25;
          if(ink!==(mask[j]==='1'))misses++;
        }

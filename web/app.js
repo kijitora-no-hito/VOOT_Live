@@ -2312,14 +2312,24 @@ function followRounds(pair,num){
 // The HUD has gone and no result was read. A side that was blinking on its
 // last sliver while the clock still ran has lost. The usual reading of the
 // win lamps settles first; this only catches a round they missed.
+// Against an orange sky the orange gauge reads anything from empty to full
+// and the clock cannot be read, so one low frame and a silent clock are not
+// enough: the sliver must be read twice and agree with the last trusted
+// amount, and no gauge may still be showing its known amount.
 function lostSliver(num){
  const r=roundInfo;
  if(!playing||!vid||r.done||r.replay||!r.active)return;
+ if(life&&rawBars.some((n,j)=>n>=10&&Math.abs(n-life[j])<=3))r.hudSeen=t;
  const i=rawBars[0]<=5?0:rawBars[1]<=5?1:-1;
- if(num>0&&i>=0&&rawBars[1-i]>=rawBars[i]+10)r.low={side:i,at:t};
+ if(num>0&&i>=0&&rawBars[1-i]>=rawBars[i]+10&&life&&life[i]<=20){
+   const seen=r.lowRead;
+   if(seen?.side===i&&t>seen.at&&t-seen.at<=.65)r.low={side:i,at:t};
+   r.lowRead={side:i,at:t};
+ }
  const low=r.low;
  if(!low||t<low.at||t-low.at>7){if(low&&(t<low.at||t-low.at>7))r.low=null;return}
  if(num>0||clockTime>t||t-clockTime<4.5||t-low.at<4.5)return;
+ if(r.hudSeen!=null&&r.hudSeen<=t&&t-r.hudSeen<4.5)return;
  rememberFinalHit(low.side);
  finishRound(low.side?'me':'foe','ko');
 }
