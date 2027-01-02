@@ -44,8 +44,13 @@ const Recorder=(()=>{
      gpuPick.value=g.next;gpuPending=g.next!==g.active&&!(g.active==='auto'&&g.next===gpu);gpuLine();
    });
    gpuPick.onchange=()=>host.postMessage({gpuChoice:gpuPick.value});
+   el('recRepair').onclick=()=>{el('recRepairNote').textContent='';host.postMessage({repairRecording:true})};
+   host.addEventListener('message',e=>{
+     const r=e.data?.recordingRepaired;if(!r)return;
+     el('recRepairNote').textContent=r.ok?'直しました：'+r.name:'直せませんでした：'+r.name+'（すでにシークできる形か、VOOT LIVE の録画ではありません）';
+   });
    host.postMessage({gpuChoice:null});
- }else softPick.disabled=gpuPick.disabled=true;
+ }else softPick.disabled=gpuPick.disabled=el('recRepair').disabled=true;
  gpuLine();
  let ctx=null,sink=null,recorder=null,capture=null,chunks=[],active=false,startedAt=0,timer=0,last=null;
  // A long recording is written to disk piece by piece through the app, so
@@ -293,6 +298,20 @@ const Recorder=(()=>{
    if(direct&&sent){
      last={name,size:sent};
      if(!problem)say('録画を保存しました：'+name+'（ダウンロードフォルダー、'+detail+'）');
+     // The file was written piece by piece. The app now gives it one index,
+     // so that players can seek in it.
+     if(host&&name.endsWith('.mp4')){
+       const note=problem?'':'録画を保存しました：'+name+'（ダウンロードフォルダー、'+detail+'）';
+       if(note)say(note+'　仕上げ中です…');
+       const heard=e=>{
+         const r=e.data?.recordingFinished;if(!r||r.name!==name)return;
+         host.removeEventListener('message',heard);
+         last={name,size:sent,seekable:!!r.ok};
+         if(note&&!active)say(note+(r.ok?'':'　シークできる形への仕上げはできませんでした。再生と YouTube へのアップロードはできます。'));
+       };
+       host.addEventListener('message',heard);
+       host.postMessage({finishRecording:name});
+     }
      return;
    }
    const blob=new Blob(chunks,{type});chunks=[];

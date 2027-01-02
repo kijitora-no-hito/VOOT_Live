@@ -22,7 +22,7 @@
 | VOICEVOX の声 | 実況・解説・コーラーに VOICEVOX の話者を使う |
 | インスタントリプレイ | 20以上のダメージ、15以上の逆転、残り30カウント以内の逆転の直後にスロー再生を差し込む |
 | 流れのグラフとリード時間 | 体力差の推移と、リードが続いている秒数を画面に出す |
-| 録画 | 実況つきの画面と音を mp4 で保存する（1920×1080 固定。軽い形式、WebM、CPUでの圧縮、使うGPUも選べる）。長時間でもダウンロードフォルダーへ直接書き出す |
+| 録画 | 実況つきの画面と音を mp4 で保存する（1920×1080 固定。軽い形式、WebM、CPUでの圧縮、使うGPUも選べる）。長時間でもダウンロードフォルダーへ直接書き出し、止めたときにシークできる形に仕上げる |
 | シリーズ番組 | ○本先取の勝敗を数え、オープニング、数試合ごとの放送席、決着後の締めを入れる。試合の合間は飛ばす |
 | シリーズの統計 | 試合ごとのリード時間、大ダメージ・小さなダメージの回数などを JSON と Markdown で保存する |
 | サムネイル | 動画サイト用の画像（1280×720）を作る |
@@ -50,7 +50,7 @@
 
 | | このフォークの版（sports-cast） | 本家の版（TypeNora） |
 | --- | --- | --- |
-| ダウンロード | **[ZIP 版 v1.1.2-sports.7](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.7/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
+| ダウンロード | **[ZIP 版 v1.1.2-sports.8](https://github.com/kijitora-no-hito/VOOT_Live/releases/download/v1.1.2-sports.8/VOOT_Live_win-x64.zip)** | **[ZIP 版（最新）](https://github.com/TypeNora/VOOT_Live/releases/latest/download/VOOT_Live_win-x64.zip)** |
 | 配布元 | [kijitora-no-hito/VOOT_Live のリリース](https://github.com/kijitora-no-hito/VOOT_Live/releases) | [TypeNora/VOOT_Live のリリース](https://github.com/TypeNora/VOOT_Live/releases) |
 | 内容 | 本家 v1.1.2 に、[このフォークで足した機能](#元のアプリから足したもの)を加えたもの | 本家の機能 |
 | インストーラー（MSI） | なし（ZIP 版のみ） | あり |

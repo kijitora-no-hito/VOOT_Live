@@ -315,6 +315,31 @@ class Live : Form {
    if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{softEncode=new{active=softEncode,next=File.Exists(softEncodeFlag)}}));
    return;
  }
+ if(doc.RootElement.TryGetProperty("finishRecording",out var finish)){
+   // The recording is complete: give the MP4 one index for the whole file,
+   // so that players can seek in it and show its length.
+   var name=finish.ValueKind==JsonValueKind.String?finish.GetString()??"":"";
+   if(!System.Text.RegularExpressions.Regex.IsMatch(name,@"^VOOT_LIVE_\d{8}_\d{6}\.mp4\z"))return;
+   bool done=false;
+   await recordingLock.WaitAsync();
+   try{done=await Task.Run(()=>Mp4Finish.Run(Path.Combine(RecordingFolder,name)));}
+   finally{recordingLock.Release();}
+   if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{recordingFinished=new{name,ok=done}}));
+   return;
+ }
+ if(doc.RootElement.TryGetProperty("repairRecording",out var repair)&&repair.ValueKind==JsonValueKind.True){
+   // An older recording, chosen by the user in a dialog of this app, gets
+   // the same index. The page never sees the path.
+   using var dialog=new OpenFileDialog{Title="シークできる形に直す録画を選ぶ",Filter="VOOT LIVE の録画 (*.mp4)|*.mp4",InitialDirectory=RecordingFolder,CheckFileExists=true};
+   if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+   var chosen=dialog.FileName;
+   bool done=false;
+   await recordingLock.WaitAsync();
+   try{done=await Task.Run(()=>Mp4Finish.Run(chosen));}
+   finally{recordingLock.Release();}
+   if(!IsDisposed&&IsApp(core.Source))core.PostWebMessageAsJson(JsonSerializer.Serialize(new{recordingRepaired=new{name=Path.GetFileName(chosen),ok=done}}));
+   return;
+ }
  if(doc.RootElement.TryGetProperty("gpuChoice",out var gpu)){
    try{
      if(gpu.ValueKind==JsonValueKind.String){
