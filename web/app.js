@@ -795,6 +795,15 @@ function changeRegion(){
 function identifyStage(data,pair,card,names,seat){
  const listed=listedStage();
  if(card!==null){
+   // A round in play is not thrown away for a glimpse of something shaped
+   // like the briefing: it has to stay on screen for half a second.
+   const r=roundInfo;
+   if(arena.inBattle&&r.started&&!r.done&&!r.replay){
+     const seen=arena.cardSeen;
+     if(!seen||t<seen.last||t-seen.last>.4){arena.cardSeen={at:t,last:t};return}
+     seen.last=t;
+     if(t-seen.at<.5)return;
+   }
    if(cardReset){cardReset.roster=null;cardReset.number=0;cardReset.start=null;cardReset.live=false}
    if(arena.inBattle||t-arena.cardAt>2||t<arena.cardAt){
      const nextMatch=arena.inBattle;

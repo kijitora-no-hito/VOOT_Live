@@ -135,6 +135,16 @@ const Briefing=(()=>{
      if(Math.max(data[i],data[i+1],data[i+2])<64)dark++;
    }
    if(dark<21||!stripe(196,34,88))return false;
+   // The briefing is drawn on black. In battle a nearly empty life bar leaves
+   // the same band dark above the opponent's green bar, and an explosion or
+   // orange scenery supplies the lower lines. Require a mostly black screen.
+   let black=0,all=0;
+   for(let y=10;y<=260;y+=10)for(let x=10;x<=470;x+=10){
+     const i=(y*480+x)*4;
+     all++;
+     if(Math.max(data[i],data[i+1],data[i+2])<50)black++;
+   }
+   if(black<all*.58)return false;
    // A movable caption can obscure one pair of lines.
    return (stripe(195,74,84)&&stripe(203,118,82)) ||
           (stripe(236,164,110)&&stripe(236,188,110));
